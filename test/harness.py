@@ -213,10 +213,11 @@ def main():
         wait_db("SELECT COUNT(*) AS n, SUM(status <> 'pending') AS d FROM jobs", lambda r: r['n'] > 0 and r['d'] == r['n'])
         pg.wait_for_timeout(1500)
         jobs = sql("SELECT title, location, posted_at, status, domain, closed_at FROM jobs ORDER BY posted_at DESC", [], 'all')['results']
-        check('Seeded source found the 9 tutor postings (3 US board, 6 global board)', len(jobs) == 9, f'{len(jobs)}: ' + '; '.join(j['title'] + ' / ' + (j['location'] or '') for j in jobs))
-        check('Every posting was read (one bad model reply fixed by the retry)', all(j['status'] == 'analysed' for j in jobs) and CALLS['openrouter'] == 10, f"model calls {CALLS['openrouter']}")
+        N = len(jobs)
+        check(f'Seeded source found the live tutor postings ({N}, all AI Tutor roles; 9 on 21 Dec)', N >= 9 and all(j['title'].startswith('AI Tutor') for j in jobs), f'{len(jobs)}: ' + '; '.join(j['title'] + ' / ' + (j['location'] or '') for j in jobs))
+        check('Every posting was read (one bad model reply fixed by the retry)', all(j['status'] == 'analysed' for j in jobs) and CALLS['openrouter'] == N + 1, f"model calls {CALLS['openrouter']}")
         big = [u for u in CALLS['boards'] if u.endswith('/jobs')]
-        check('The board lists were fetched without descriptions; descriptions fetched one by one', len(big) == 2 and len([u for u in CALLS['boards'] if re.search(r'/jobs/\d+$', u)]) == 9, ', '.join(big))
+        check('The board lists were fetched without descriptions; descriptions fetched one by one', len(big) == 2 and len([u for u in CALLS['boards'] if re.search(r'/jobs/\d+$', u)]) == N, ', '.join(big))
         pg.screenshot(path=os.path.join(OUT, '1-competitors.png'), full_page=True)
 
         # ---- competitor page: newest first, domain breakdown
@@ -225,7 +226,7 @@ def main():
         dates = pg.eval_on_selector_all('#postings-sec .po .dt', 'els => els.map(e => e.textContent)')
         iso = [j['posted_at'] for j in jobs]
         shown = pg.evaluate("() => [...document.querySelectorAll('#postings-sec .po .dt')].map(e => Date.parse(e.textContent))")
-        check('Postings listed newest to oldest', len(dates) == 9 and shown == sorted(shown, reverse=True) and iso == sorted(iso, reverse=True), ' | '.join(dates))
+        check('Postings listed newest to oldest', len(dates) == N and shown == sorted(shown, reverse=True) and iso == sorted(iso, reverse=True), ' | '.join(dates))
         txt = pg.inner_text('#domains-sec')
         check('Domain breakdown shows Languages & Linguistics with languages, levels, locations and employment',
               'Languages & Linguistics' in txt and 'Maltese · CEFR C1+' in txt and 'United Kingdom' in txt and 'Australia' in txt and '6 months' in txt, txt[:400].replace('\n', ' | '))
@@ -262,11 +263,11 @@ def main():
         err1 = sql("SELECT last_error FROM sources", [], 'all')['results'][0]['last_error'] or ''
         run_cron()
         n2 = sql("SELECT COUNT(*) AS n FROM jobs WHERE closed_at IS NULL", [], 'all')['results'][0]['n']
-        check('An empty board once keeps postings open (and says so); twice in a row closes them', n1 == 8 and 'kept open' in err1 and n2 == 0, f'{n1} then {n2}')
+        check('An empty board once keeps postings open (and says so); twice in a row closes them', n1 == N - 1 and 'kept open' in err1 and n2 == 0, f'{n1} then {n2}')
         BOARD_OVERRIDE.clear()
         run_cron()
         n3 = sql("SELECT COUNT(*) AS n FROM jobs WHERE closed_at IS NULL", [], 'all')['results'][0]['n']
-        check('When the postings come back they reopen, without being read again', n3 == 9 and CALLS['openrouter'] == before, f"{n3} open, {CALLS['openrouter'] - before} extra model calls")
+        check('When the postings come back they reopen, without being read again', n3 == N and CALLS['openrouter'] == before, f"{n3} open, {CALLS['openrouter'] - before} extra model calls")
 
         # ---- Sources page: add a second source (Ashby, live), then remove it; pause and resume; add and delete a competitor
         pg.goto(ORIGIN + '/#sources'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#f-src')
@@ -327,7 +328,7 @@ def main():
         n_open = len(pg.query_selector_all('.po'))
         pg.check('[data-f=closed]'); pg.wait_for_timeout(200)
         n_all = len(pg.query_selector_all('.po'))
-        check('Postings page: all 9 open again (the closed posting came back), 9 with "Show no longer listed"', n_open == 9 and n_all == 9, f'{n_open} / {n_all}')
+        check(f'Postings page: all {N} open again (the closed posting came back), {N} with "Show no longer listed"', n_open == N and n_all == N, f'{n_open} / {n_all}')
         pg.set_viewport_size({'width': 420, 'height': 900}); pg.wait_for_timeout(300)
         pg.screenshot(path=os.path.join(OUT, '5-narrow.png'), full_page=False)
 

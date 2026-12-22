@@ -20,6 +20,7 @@ Times are India Standard Time (IST).
 | 8 | 22 Dec 2026, 15:25 IST | Repo created: private `https://github.com/abishai-he/he-pulse` (branch `main`), on the `abishai-he` account like Lead-IQ, with the first commit pushed. `.local/`, `.dev.vars` and `test/out/` are left out. | 6, 8 | Repo (new) |
 | 9 | 22 Dec 2026, 15:26 IST | Repo made public at the user's request, because Cloudflare couldn't see the private repo. Checked first: no keys or passwords in it. | 6 | Repo settings |
 | 10 | 22 Dec 2026, 15:30 IST | First Cloudflare build failed: "binding DB of type d1 must have a valid `database_id`" (the ID was still a placeholder). Fix: the placeholder is removed so Wrangler binds or creates the D1 database `he-pulse` by name on deploy (automatic provisioning). | 6 | `wrangler.jsonc`, `README.md` |
+| 11 | 22 Dec 2026, 15:35 IST | Wording: "competitors" replaced by "AI training companies" across the page. Page title "AI training companies"; sidebar link "Companies"; sidebar list "Companies" with "+ Add company"; labels, filters, menus, search and messages say "company". Routes, API and database names are unchanged. Tests now count SpaceXSI's live postings instead of expecting 9: SpaceX added 4 tutor roles on 22 Dec (Irish in Ireland; Icelandic, Irish and Maltese in Canada), so 13 now. | 5, 7 | `public/index.html`, `src/worker.js`, `test/harness.py` |
 
 ---
 
@@ -104,7 +105,7 @@ Only public, documented job-board APIs are used. Rendered pages aren't scraped, 
 
 Lead-IQ's look: a left sidebar, sky-blue, Geist Serif for headings, Geist for text, white only.
 
-- **Competitors** (`#competitors`):
+- **AI training companies** (`#competitors`; sidebar link "Companies"; until 22 Dec 2026 called Competitors):
   - A blue panel with new postings by week (last 12 weeks), plus totals: competitors, open tutor postings, domains, countries.
   - Competitor cards: open postings, countries, newest posting, top domains, and a ⋯ menu with Delete.
   - A bar chart of open postings by domain across all competitors.

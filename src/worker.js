@@ -1,4 +1,4 @@
-// HE Pulse: competitor hiring intelligence. Watches competitors' job boards, reads every posting, and breaks the
+// HE Pulse: hiring intelligence on AI training companies. Watches their job boards, reads every posting, and breaks the
 // AI tutor and trainer roles down by domain, skills, experience, education, location and specifics.
 // Settings (Cloudflare dashboard): APP_PASSWORD (sign-in), OPENROUTER_API_KEY (reading postings), EXA_API_KEY (Mercor). D1 binding DB.
 
@@ -89,11 +89,11 @@ async function api(request, env, url) {
   if (p === '/api/competitors' && m === 'POST') {
     const b = await body(request);
     const name = clip(b?.name, 80);
-    if (!name) throw new BoardError('Give the competitor a name.');
+    if (!name) throw new BoardError('Give the company a name.');
     let website = clip(b?.website, 300) || null;
     if (website && !/^https?:\/\//i.test(website)) website = `https://${website}`;
     const dupe = await db.prepare('SELECT id FROM competitors WHERE lower(name) = lower(?1)').bind(name).first();
-    if (dupe) throw new BoardError(`${name} is already a competitor.`, 409);
+    if (dupe) throw new BoardError(`${name} is already on the list.`, 409);
     const c = { id: id('c'), name, website, created_at: Date.now() };
     await db.prepare('INSERT INTO competitors (id, name, website, created_at) VALUES (?1, ?2, ?3, ?4)').bind(c.id, c.name, c.website, c.created_at).run();
     return json({ competitor: c });
@@ -111,11 +111,11 @@ async function api(request, env, url) {
   if (p === '/api/sources' && m === 'POST') {
     const b = await body(request);
     const comp = await db.prepare('SELECT id FROM competitors WHERE id = ?1').bind(clip(b?.competitor_id, 60)).first();
-    if (!comp) throw new BoardError('Choose a competitor for this source.');
+    if (!comp) throw new BoardError('Choose a company for this source.');
     const link = clip(b?.url, 1000);
     const cfg = parseSource(link);
     const dupe = await db.prepare('SELECT id FROM sources WHERE competitor_id = ?1 AND url = ?2').bind(comp.id, link).first();
-    if (dupe) throw new BoardError('That link is already watched for this competitor.', 409);
+    if (dupe) throw new BoardError('That link is already watched for this company.', 409);
     const now = Date.now();
     const s = { id: id('src'), competitor_id: comp.id, url: link, label: clip(b?.label, 120) || cfg.label, config: cfg };
     await db.prepare('INSERT INTO sources (id, competitor_id, url, label, config, next_check_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)')
