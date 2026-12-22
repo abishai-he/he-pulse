@@ -77,16 +77,27 @@ const parseJSON = (t) => {
   return JSON.parse(x);
 };
 
-async function chat(env, messages, temperature) {
+async function chat(env, messages, temperature, maxTokens = 3000) {
   const res = await fetch(URL_, {
     method: 'POST',
     headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, 'content-type': 'application/json', 'x-title': 'HE Pulse' },
-    body: JSON.stringify({ model: env.MODEL || MODEL, messages, temperature, max_tokens: 3000, response_format: { type: 'json_object' }, provider: { data_collection: 'deny' } }),
+    body: JSON.stringify({ model: env.MODEL || MODEL, messages, temperature, max_tokens: maxTokens, response_format: { type: 'json_object' }, provider: { data_collection: 'deny' } }),
   });
   let j = null;
   try { j = await res.json(); } catch {}
   if (!res.ok || j?.error) throw new Error(`OpenRouter ${res.status}: ${j?.error?.message || res.statusText || 'request failed'}`.slice(0, 300));
   return { text: j?.choices?.[0]?.message?.content ?? '', model: j?.model || env.MODEL || MODEL, usage: j?.usage || null };
+}
+
+// Any JSON task on the same model (used by Signals): returns the parsed object, with one corrective retry.
+export async function chatJSON(env, system, user, maxTokens = 3000) {
+  if (!env.OPENROUTER_API_KEY) throw new Error('OPENROUTER_API_KEY is not set on the Worker.');
+  const messages = [{ role: 'system', content: system }, { role: 'user', content: user }];
+  let r = await chat(env, messages, 0, maxTokens);
+  try { return parseJSON(r.text); } catch (e) {
+    r = await chat(env, [...messages, { role: 'assistant', content: String(r.text).slice(0, 4000) }, { role: 'user', content: `That was not valid JSON (${String(e.message).slice(0, 120)}). Return ONLY the JSON.` }], 0.3, maxTokens);
+    return parseJSON(r.text);
+  }
 }
 
 // One posting → fields. One corrective retry when the reply isn't valid JSON.

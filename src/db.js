@@ -1,3 +1,5 @@
+import { defaultWatches } from './signals.js';
+
 // Storage in Cloudflare D1 (binding DB). Tables are created on first use, so there is no migration step.
 //   competitors  one row per competitor
 //   sources      job-board links watched for a competitor, checked every `every_days` days (7)
@@ -18,6 +20,14 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status)',
   'CREATE INDEX IF NOT EXISTS jobs_domain ON jobs(domain)',
   'CREATE INDEX IF NOT EXISTS sources_due ON sources(status, next_check_at)',
+  // Signals (src/signals.js): what each company watches, and what was found
+  `CREATE TABLE IF NOT EXISTS signal_watches (id TEXT PRIMARY KEY, competitor_id TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, label TEXT,
+     status TEXT NOT NULL DEFAULT 'watching', last_checked_at INTEGER, next_check_at INTEGER, last_error TEXT, found INTEGER, snapshot TEXT,
+     created_at INTEGER NOT NULL, UNIQUE (competitor_id, kind, target))`,
+  `CREATE TABLE IF NOT EXISTS signals (id TEXT PRIMARY KEY, competitor_id TEXT NOT NULL, watch_id TEXT, kind TEXT, type TEXT, title TEXT, text TEXT,
+     url TEXT, author TEXT, published_at TEXT, found_at INTEGER NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS signals_comp ON signals(competitor_id, published_at)',
+  'CREATE INDEX IF NOT EXISTS watches_due ON signal_watches(status, next_check_at)',
 ];
 
 // The first source, added at the user's request on 21 Dec 2026: SpaceXSI's AI tutor roles. Added once; deleting it keeps it deleted.
@@ -41,25 +51,42 @@ export function ensure(env, parseSource) {
         db.prepare("INSERT INTO meta (k, v) VALUES ('seeded', ?1)").bind(String(now)),
       ]);
     }
+    await addDefaultWatches(env);
   })().catch((e) => { ready = null; throw e; }));
+}
+
+// Each company gets the default signal watches once (news and papers by name, funding by domain). Removing them keeps them removed.
+export async function addDefaultWatches(env) {
+  const db = env.DB, now = Date.now();
+  const todo = (await db.prepare("SELECT * FROM competitors WHERE id NOT IN (SELECT substr(k, 13) FROM meta WHERE k LIKE 'sigdefaults:%')").all()).results;
+  for (const c of todo) {
+    const stmts = defaultWatches(c).map((w) => db.prepare('INSERT OR IGNORE INTO signal_watches (id, competitor_id, kind, target, label, next_check_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)')
+      .bind(`w-${crypto.randomUUID().slice(0, 8)}`, c.id, w.kind, w.target, w.label, now));
+    stmts.push(db.prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?1, ?2)').bind(`sigdefaults:${c.id}`, String(now)));
+    await db.batch(stmts);
+  }
 }
 
 const j = (t, d = null) => { try { return t ? JSON.parse(t) : d; } catch { return d; } };
 
 export async function loadState(env) {
   const db = env.DB;
-  const [c, s, jb, rn] = await db.batch([
+  const [c, s, jb, rn, wt, sg] = await db.batch([
     db.prepare('SELECT * FROM competitors ORDER BY created_at'),
     db.prepare('SELECT * FROM sources ORDER BY created_at'),
     db.prepare(`SELECT id, source_id, competitor_id, title, url, location, meta, posted_at, status, fields, domain, role_kind, model, analysed_at, error,
       first_seen_at, last_seen_at, closed_at FROM jobs ORDER BY posted_at DESC LIMIT 5000`),
     db.prepare("SELECT k, v FROM meta WHERE k LIKE 'run:%'"),
+    db.prepare('SELECT id, competitor_id, kind, target, label, status, last_checked_at, next_check_at, last_error, found, created_at FROM signal_watches ORDER BY created_at'),
+    db.prepare('SELECT * FROM signals ORDER BY COALESCE(published_at, datetime(found_at / 1000, \'unixepoch\')) DESC LIMIT 3000'),
   ]);
   const runs = Object.fromEntries(rn.results.map((r) => [r.k.slice(4), j(r.v, {})]));
   return {
     competitors: c.results,
     sources: s.results.map((x) => ({ ...x, config: j(x.config, {}), run: runs[x.id] ? { startedAt: runs[x.id].startedAt } : null })),
     jobs: jb.results.map((x) => ({ ...x, meta: j(x.meta, {}), fields: j(x.fields) })),
+    watches: wt.results,
+    signals: sg.results,
   };
 }
 

@@ -23,6 +23,7 @@ Times are India Standard Time (IST).
 | 11 | 22 Dec 2026, 15:35 IST | Wording: "competitors" replaced by "AI training companies" across the page. Page title "AI training companies"; sidebar link "Companies"; sidebar list "Companies" with "+ Add company"; labels, filters, menus, search and messages say "company". Routes, API and database names are unchanged. Tests now count SpaceXSI's live postings instead of expecting 9: SpaceX added 4 tutor roles on 22 Dec (Irish in Ireland; Icelandic, Irish and Maltese in Canada), so 13 now. | 5, 7 | `public/index.html`, `src/worker.js`, `test/harness.py` |
 | 12 | 22 Dec 2026, 15:38 IST | Home chart now shows open tutor and trainer postings **by company** (one column per company, tallest first, each opening that company's page), replacing new postings by week there. Company pages keep the weekly chart. New colours: backgrounds are a white-to-very-light-grey gradient (page, chart panel, cards, tiles); cards, tiles, the chart panel, the stat boxes in company cards and the domain lines have `#2596be` edges; chart columns and domain bars use a `#2596be` gradient. The chart panel is now light instead of blue. | 5 | `public/index.html` |
 | 13 | 22 Dec 2026, 15:47 IST | LinkedIn job posts as a source, through Apify, chosen by the user for Mercor. Adding a LinkedIn company page (for Mercor `https://www.linkedin.com/company/mercor-ai`) starts HarvestAPI's "Advanced LinkedIn Job Scraper (No Cookies)" (`harvestapi~linkedin-job-search`, `APIFY_TOKEN`): no LinkedIn login or cookies, about $1 per 1,000 jobs, full descriptions included. Broad queries (AI trainer, expert, evaluator) in the US, UK, Canada and India, up to 100 jobs each, filtered to that exact company page (unrelated companies also called Mercor are dropped). The run takes minutes: the page shows "LinkedIn search running" and checks back every 10 s; the hourly schedule also collects it. The first run takes everything listed; weekly runs take only the past week. Postings are never marked "No longer listed". A run's spend is capped from its size (about $1.70 for the first). Not yet run live: needs `APIFY_TOKEN`. 35 tests pass. | 2, 3, 6, 8 | `src/boards.js`, `src/worker.js`, `src/db.js`, `public/index.html`, `test/harness.py`, `test/local.py` |
+| 14 | 22 Dec 2026, 16:28 IST | **Signals**, a section separate from job postings: what AI training companies do besides hiring. Each company has watches, checked every 7 days or on demand: news (funding, launches, lab partnerships, events), arXiv papers and benchmarks, funding rounds, the company's LinkedIn posts, key people's LinkedIn and X posts, and website pages (fetched directly and compared with the last copy). News, papers, funding and posts come through treg.to (`TREG_TOKEN`), which was checked and chosen for them. The model only sorts items (about this company or not; which type); each signal shows its own text and link. New Signals page, a Jobs/Signals switch on company pages, and "Latest signals" on the home page. Every company starts with news, papers and funding watches. Not yet run live: needs a treg key. 49 tests pass. | 9 | `src/signals.js` (new), `src/db.js`, `src/worker.js`, `src/analyse.js`, `public/index.html`, `test/harness.py`, `test/local.py` |
 
 ---
 
@@ -208,3 +209,53 @@ Lead-IQ's layout (left sidebar, Geist Serif headings, Geist text). Since 22 Dec 
 3. **Mercor:** add `https://www.linkedin.com/company/mercor-ai` as its source (LinkedIn job posts through Apify, row 13) with `APIFY_TOKEN` set; check the queries and countries catch its expert roles. The Exa route (row 5) stays available.
 4. **More competitors:** Mercor, micro1, Turing, Outlier, Alignerr, Handshake AI and others list expert roles on their own marketplaces, not public job-board APIs. Decide on an approved way to read them (for example a provider with permission, or the company's own feed if it offers one).
 5. **Repeated roles:** the same role posted in several countries appears once per country, so its domain line repeats. These could be grouped into one line listing the countries.
+6. **Signals live:** add `TREG_TOKEN` (a treg.to key; new accounts get $1 of credit), run "Check all now" on a company, and check the real answers: dates, links and text read correctly for each kind. Then add key people (for example Sahil Bhaiwala at Handshake) and website pages.
+
+## 9. Signals (22 Dec 2026)
+
+Separate from job postings. What each AI training company does besides hiring, from the user's list:
+
+- **Job postings** stay in Jobs (sections 2–5).
+- **Websites and launches:** new products, catalogues, and changes to how they describe what they sell.
+- **Funding:** raises, valuations and reported revenue.
+- **Papers and benchmarks:** what they publish, and which benchmarks they build or top.
+- **Events:** where they speak and what they present.
+- **Partnerships with labs:** lab clients and deals they announce.
+- **Posts from key people:** what founders and leaders post on X and LinkedIn (for example Sahil Bhaiwala at Handshake).
+
+### Watches
+
+Each company has watches. Each is checked every 7 days by the hourly schedule (8 per run), or with "Check now" or "Check all now". A failed check is retried after a day, and the error shows on the watch.
+
+| Watch | Target | Read through | Type given |
+|---|---|---|---|
+| News | Search words (default: company name) | treg `treg.web.search.news` (routed, about $0.001 a call) | Sorted by the model |
+| Papers & benchmarks | Search words (default: company name) | treg `crawl4ai.research.search.papers` (arXiv, about $0.00015) | Papers & benchmarks (the model checks it is about the company) |
+| Funding rounds | Company domain (default: from its website) | treg `aviato.companies.funding_rounds` (about $0.01) | Funding; title like "Series C · $350M raised · valuation $10B" |
+| Company LinkedIn posts | LinkedIn company page | treg `treg.linkedin.company.posts` (about $0.00015) | Sorted by the model |
+| Key person · LinkedIn | Profile link, and their name | treg `treg.linkedin.user.posts` (about $0.001) | Key people posts |
+| Key person · X | Handle, and their name | treg `treg.x.user.posts` (about $0.0003) | Key people posts |
+| Website page | A public page | Fetched directly (no cookies); a site that refuses automated requests shows an error | Website & launches; new lines since the last copy, with a plain title from the model |
+
+- **Defaults:** every company starts with News and Papers (its name) and Funding (its domain), added once. Removing them keeps them removed.
+- **treg.to** was checked on 22 Dec 2026. Its catalog has an endpoint for every kind above, priced per call, with one key (`X-Treg-Token`). Calls are capped at $0.05 each (`X-Treg-Route-Max-Cost`). Routed endpoints pick a provider, so their answers come in different shapes. HE Pulse reads them generically: the largest list of objects in the answer, then text, link, date, title and author from common field names. **The real shapes are unconfirmed until a live call.**
+- **Sorting:** the model (`gpt-oss-120b`) gets up to 15 items at a time. For each it says whether the item is about this company (dropping same-name companies, such as MERCOR S.A.), which type it is (Website & launches, Funding, Papers & benchmarks, Events, Lab partnerships, Key people posts, Other), and a plain title where the item has none. It writes no commentary.
+- **No duplicates:** a signal's key is its link (or, without one, its text), so weekly re-checks don't repeat it. X posts link to their own status page when the post ID is known.
+- **Cost:** roughly $0.02–$0.05 per company per weekly check with a few key people, plus the model.
+
+### On the page
+
+- **Signals** in the sidebar: every signal, newest first. Filters for company and type, a text search, and the type as a coloured label. Each signal shows its date (or "found" when the item has none), its own text, author and source, and links to the item.
+- **Company pages:** a Jobs | Signals switch under the header. Signals shows:
+  - counts;
+  - the watch table (what, kind, signals, last and next check, status; Check now, Pause or Resume, Remove);
+  - a form to add a watch, with hints for each kind;
+  - the company's signals.
+- **Home page:** "Latest signals" (6), under the companies.
+- **Search** in the top bar finds signals too.
+- **Removing** a watch removes its signals; deleting a company removes its watches and signals.
+
+### Data
+
+- **`signal_watches`:** company, kind, target, label, status, last and next check, last error, count found, and the last copy of a website page.
+- **`signals`:** company, watch, kind, type, title, text, link, author, published date, and when it was found.

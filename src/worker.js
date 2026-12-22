@@ -1,11 +1,12 @@
 // HE Pulse: hiring intelligence on AI training companies. Watches their job boards, reads every posting, and breaks the
 // AI tutor and trainer roles down by domain, skills, experience, education, location and specifics.
-// Settings (Cloudflare dashboard): APP_PASSWORD (sign-in), OPENROUTER_API_KEY (reading postings), EXA_API_KEY (Mercor via Exa), APIFY_TOKEN (LinkedIn job posts). D1 binding DB.
+// Settings (Cloudflare dashboard): APP_PASSWORD (sign-in), OPENROUTER_API_KEY (reading postings), EXA_API_KEY (Mercor via Exa), APIFY_TOKEN (LinkedIn job posts), TREG_TOKEN (signals). D1 binding DB.
 
 import { gate } from './auth.js';
 import { parseSource, listJobs, fetchJob, BoardError, linkedinStart, linkedinCollect } from './boards.js';
 import { analyseJob, MODEL, DOMAINS } from './analyse.js';
-import { ensure, loadState, getSource, saveListing, sourceFailed, hash } from './db.js';
+import { ensure, loadState, getSource, saveListing, sourceFailed, hash, addDefaultWatches } from './db.js';
+import { checkWatch, checkWatchNow, KINDS, SignalError } from './signals.js';
 
 const BATCH = 10; // postings read per request: each is up to 2 outgoing calls (description + model), inside the free plan's 50
 const DUE_PER_RUN = 2; // sources refreshed per scheduled run
@@ -92,7 +93,7 @@ async function body(request) {
 
 async function api(request, env, url) {
   const p = url.pathname, m = request.method;
-  if (p === '/api/ping') return json({ ok: true, model: MODEL, ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN, db: !!env.DB, domains: DOMAINS });
+  if (p === '/api/ping') return json({ ok: true, model: MODEL, ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN, treg: !!env.TREG_TOKEN, db: !!env.DB, domains: DOMAINS });
   const origin = request.headers.get('origin');
   if (origin && origin !== url.origin) return json({ error: 'Not allowed from this site.' }, 403);
   if (!env.DB) return json({ error: 'No database is connected (D1 binding DB).' }, 503);
@@ -100,7 +101,7 @@ async function api(request, env, url) {
   const db = env.DB;
   let r;
 
-  if (p === '/api/state') return m === 'GET' ? json({ ...(await loadState(env)), ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN }) : json({ error: 'Use GET.' }, 405);
+  if (p === '/api/state') return m === 'GET' ? json({ ...(await loadState(env)), ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN, treg: !!env.TREG_TOKEN, kinds: KINDS }) : json({ error: 'Use GET.' }, 405);
 
   // Competitors
   if (p === '/api/competitors' && m === 'POST') {
@@ -113,6 +114,7 @@ async function api(request, env, url) {
     if (dupe) throw new BoardError(`${name} is already on the list.`, 409);
     const c = { id: id('c'), name, website, created_at: Date.now() };
     await db.prepare('INSERT INTO competitors (id, name, website, created_at) VALUES (?1, ?2, ?3, ?4)').bind(c.id, c.name, c.website, c.created_at).run();
+    await addDefaultWatches(env);
     return json({ competitor: c });
   }
   if ((r = p.match(/^\/api\/competitors\/([\w-]{1,60})$/)) && m === 'DELETE') {
@@ -120,6 +122,8 @@ async function api(request, env, url) {
       db.prepare('DELETE FROM jobs WHERE competitor_id = ?1').bind(r[1]),
       db.prepare('DELETE FROM sources WHERE competitor_id = ?1').bind(r[1]),
       db.prepare('DELETE FROM competitors WHERE id = ?1').bind(r[1]),
+      db.prepare('DELETE FROM signals WHERE competitor_id = ?1').bind(r[1]),
+      db.prepare('DELETE FROM signal_watches WHERE competitor_id = ?1').bind(r[1]),
       db.prepare("DELETE FROM meta WHERE k LIKE 'run:%' AND substr(k, 5) NOT IN (SELECT id FROM sources)"),
     ]);
     return json({ deleted: r[1] });
@@ -160,6 +164,48 @@ async function api(request, env, url) {
       return json({ id: src.id, status: b.status });
     }
     return json({ error: 'Use POST, PATCH or DELETE.' }, 405);
+  }
+
+  // Signals: watches per company, and checking them
+  if (p === '/api/watches' && m === 'POST') {
+    const b = await body(request);
+    const comp = await db.prepare('SELECT * FROM competitors WHERE id = ?1').bind(clip(b?.competitor_id, 60)).first();
+    if (!comp) throw new SignalError('Choose a company.');
+    const { target, label } = checkWatch(String(b?.kind || ''), b?.target, b?.label);
+    const dupe = await db.prepare('SELECT id FROM signal_watches WHERE competitor_id = ?1 AND kind = ?2 AND target = ?3').bind(comp.id, b.kind, target).first();
+    if (dupe) throw new SignalError('That is already watched for this company.', 409);
+    const w = { id: id('w'), competitor_id: comp.id, kind: b.kind, target, label, status: 'watching', created_at: Date.now() };
+    await db.prepare('INSERT INTO signal_watches (id, competitor_id, kind, target, label, next_check_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)')
+      .bind(w.id, w.competitor_id, w.kind, w.target, w.label, w.created_at).run();
+    return json({ watch: w });
+  }
+  if ((r = p.match(/^\/api\/watches\/([\w-]{1,60})$/))) {
+    const w = await db.prepare('SELECT id FROM signal_watches WHERE id = ?1').bind(r[1]).first();
+    if (!w) return json({ error: 'No such watch.' }, 404);
+    if (m === 'DELETE') {
+      await db.batch([db.prepare('DELETE FROM signals WHERE watch_id = ?1').bind(r[1]), db.prepare('DELETE FROM signal_watches WHERE id = ?1').bind(r[1])]);
+      return json({ deleted: r[1] });
+    }
+    if (m === 'PATCH') {
+      const b = await body(request);
+      if (!['watching', 'paused'].includes(b?.status)) throw new SignalError('Status is "watching" or "paused".');
+      await db.prepare('UPDATE signal_watches SET status = ?2 WHERE id = ?1').bind(r[1], b.status).run();
+      return json({ id: r[1], status: b.status });
+    }
+    return json({ error: 'Use PATCH or DELETE.' }, 405);
+  }
+  if (p === '/api/signals/refresh' && m === 'POST') {
+    // Checks one watch, or every watching watch of one company, now.
+    const b = await body(request);
+    const q = b?.watch_id
+      ? db.prepare('SELECT * FROM signal_watches WHERE id = ?1').bind(clip(b.watch_id, 60))
+      : db.prepare("SELECT * FROM signal_watches WHERE competitor_id = ?1 AND status = 'watching' ORDER BY created_at").bind(clip(b?.competitor_id, 60));
+    const ws = (await q.all()).results;
+    if (!ws.length) return json({ results: [] });
+    const comp = await db.prepare('SELECT * FROM competitors WHERE id = ?1').bind(ws[0].competitor_id).first();
+    const results = [];
+    for (const w of ws) results.push(await checkWatchNow(env, w, comp));
+    return json({ results, added: results.reduce((n, x) => n + (x.added || 0), 0) });
   }
 
   // Reading postings, a batch at a time (the page calls this until nothing is pending)
@@ -205,6 +251,9 @@ export default {
       due.unshift(...running);
       for (const s of due) { try { await refreshSource(env, { ...s, config: JSON.parse(s.config) }); } catch { /* recorded on the source */ } }
       if (env.OPENROUTER_API_KEY) await processPending(env, null, BATCH);
+      // Signals: watches whose 7 days are up (a few per run)
+      const dueW = (await env.DB.prepare("SELECT w.*, c.name AS c_name, c.website AS c_website FROM signal_watches w JOIN competitors c ON c.id = w.competitor_id WHERE w.status = 'watching' AND (w.next_check_at IS NULL OR w.next_check_at <= ?1) ORDER BY w.next_check_at LIMIT 8").bind(Date.now()).all()).results;
+      for (const w of dueW) await checkWatchNow(env, w, { id: w.competitor_id, name: w.c_name, website: w.c_website });
     })());
   },
 };

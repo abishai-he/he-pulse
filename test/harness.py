@@ -30,9 +30,22 @@ def sql(q, params, mode):
     return {'results': rows, 'meta': {'changes': cur.rowcount}}
 
 # ---- the mocked model: reads a few facts from the posting so the UI has realistic fields
+def fake_sort(user):
+    CALLS['sort'] = CALLS.get('sort', 0) + 1
+    out = []
+    for blk in re.split(r'\n(?=#\d+\n)', user)[0:]:
+        m = re.match(r'#(\d+)\n', blk.strip() + '\n')
+        if not m: continue
+        low = blk.lower()
+        t = 'Funding' if 'raise' in low or 'series' in low else 'Lab partnerships' if 'openai' in low or 'anthropic' in low else 'Events' if 'conference' in low or 'keynote' in low else 'Website & launches' if 'launch' in low or 'new' in low else 'Other'
+        out.append({'i': int(m.group(1)), 'about': 'mercor s.a.' not in low and 'fire protection' not in low, 'type': t, 'title': 'Pricing page adds an Enterprise plan' if 'enterprise plan' in low else None})
+    return {'choices': [{'message': {'content': json.dumps({'items': out})}}], 'model': 'openai/gpt-oss-120b'}
+
 def fake_model(body):
-    CALLS['openrouter'] += 1
     msgs = body['messages']
+    if msgs[0]['content'].startswith('You sort items'):
+        return fake_sort(next(m['content'] for m in msgs if m['role'] == 'user'))
+    CALLS['openrouter'] += 1
     user = next(m['content'] for m in msgs if m['role'] == 'user')
     if CALLS['bad_json_once']:
         CALLS['bad_json_once'] = False
@@ -80,6 +93,26 @@ def fetch_live(url):
 
 def route_out(route):
     url = route.request.url
+    if url.startswith('https://treg.to/call/'):
+        ep = url.split('/call/')[1].split('?')[0]
+        T = CALLS.setdefault('treg', []); T.append((ep, route.request.headers.get('x-treg-token'), route.request.post_data))
+        R = {
+          'treg.web.search.news': {'results': [
+              {'title': 'Mercor raises $350M Series C at a $10B valuation', 'url': 'https://news.example/mercor-raise', 'description': 'The AI hiring startup raised a Series C.', 'page_age': '2026-12-15T09:00:00Z'},
+              {'title': 'Mercor signs data deal with OpenAI', 'url': 'https://news.example/mercor-openai', 'description': 'Mercor will supply expert data to OpenAI.', 'page_age': '2026-12-10T09:00:00Z'},
+              {'title': 'MERCOR S.A. wins fire protection contract', 'url': 'https://news.example/mercor-sa', 'description': 'Polish fire protection firm MERCOR S.A. ...', 'page_age': '2026-12-12T09:00:00Z'}]},
+          'crawl4ai.research.search.papers': {'data': {'recipe': 'arxiv-search'}, 'rows': [{'title': 'APEX: The AI Productivity Index', 'abstract': 'We introduce APEX, a benchmark from Mercor measuring AI on economically valuable work.', 'authors': 'A. Author, B. Author', 'url': 'https://arxiv.org/abs/2509.00001', 'published': '2026-09-01'}]},
+          'aviato.companies.funding_rounds': {'fundingRounds': [{'id': 1, 'announcedOn': '2026-02-17T00:00:00.000Z', 'moneyRaised': 350000000, 'stage': 'Series C', 'valuation': {'exact': 10000000000}, 'leadCompanyInvestorList': [{'name': 'Example Capital'}]}]},
+          'treg.linkedin.user.posts': {'data': {'posts': [{'text': 'We just opened 500 new expert roles in finance and law.', 'postUrl': 'https://www.linkedin.com/feed/update/1', 'postedAt': '2026-12-19T10:00:00Z'}, {'text': 'Speaking at NeurIPS next week.', 'postUrl': 'https://www.linkedin.com/feed/update/2', 'postedAt': '2026-12-01T10:00:00Z'}]}},
+          'treg.x.user.posts': {'tweets': [{'id': '1', 'text': 'APEX v2 is out.', 'created_at': 'Fri Dec 19 10:00:00 +0000 2026'}, {'id': '2', 'text': 'Hiring!', 'created_at': 1797700000}]},
+          'treg.linkedin.company.posts': {'posts': [{'commentary': 'Announcing our new enterprise evals product launch.', 'url': 'https://www.linkedin.com/feed/update/3', 'date': '2026-12-18'}]},
+        }.get(ep, {'error': 'unknown'})
+        return route.fulfill(status=200 if ep in str(R) or 'error' not in R else 404, content_type='application/json', body=json.dumps(R))
+    if url.startswith('https://example-ai.test/'):
+        v = CALLS.get('site_version', 1)
+        lines = ['Our pricing for AI training data, updated weekly by the team.', 'Starter plan for research labs with expert reviewers included.']
+        if v >= 2: lines.append('Enterprise plan with private codebases and dedicated expert pods.')
+        return route.fulfill(status=200, content_type='text/html', body='<html><nav>Menu items here for navigation</nav><main>' + ''.join(f'<p>{l}</p>' for l in lines) + '</main></html>')
     if url.startswith('https://api.apify.com/'):
         A = CALLS.setdefault('apify', {'runs': [], 'polls': 0})
         if '/acts/harvestapi~linkedin-job-search/runs' in url and route.request.method == 'POST':
@@ -138,7 +171,7 @@ const sqlShim = (q) => ({ q, p: [], bind(...a) { return { ...this, p: a }; },
   async first() { return (await window.__sql(this.q, this.p, 'all')).results[0] ?? null; },
   async run() { return await window.__sql(this.q, this.p, 'run'); } });
 const env = {
-  APP_PASSWORD: '""" + PASSWORD + """', OPENROUTER_API_KEY: 'test-key', EXA_API_KEY: 'test-exa', APIFY_TOKEN: 'test-apify',
+  APP_PASSWORD: '""" + PASSWORD + """', OPENROUTER_API_KEY: 'test-key', EXA_API_KEY: 'test-exa', APIFY_TOKEN: 'test-apify', TREG_TOKEN: 'test-treg',
   DB: { prepare: sqlShim, async batch(list) { const out = []; for (const s of list) out.push(await s.all()); return out; } },
   ASSETS: { fetch: async (req) => { const u = new URL(req.url); const p = u.pathname === '/' ? '/index.html' : u.pathname; return realFetch('/public' + p); } },
 };
@@ -366,6 +399,58 @@ def main():
               and sql("SELECT COUNT(*) AS n FROM meta WHERE k LIKE 'run:%'", [], 'all')['results'][0]['n'] == 0, json.dumps(A['runs'][1:]))
         mid3 = sql("SELECT id FROM competitors WHERE name='Mercor'", [], 'all')['results'][0]['id']
         pg.evaluate(f"""async () => {{ await fetch('/api/competitors/{mid3}', {{ method: 'DELETE' }}); }}""")
+
+        # ---- Signals: separate from jobs; default watches; treg.to sources; website changes; sorting; no duplicates
+        dw = sql("SELECT kind, target FROM signal_watches WHERE competitor_id = 'spacexsi' ORDER BY kind", [], 'all')['results']
+        check('Every company gets default signal watches (news and papers by name, funding by domain)',
+              [(w['kind'], w['target']) for w in dw] == [('funding', 'spacex.com'), ('news', 'SpaceXSI'), ('papers', 'SpaceXSI')], json.dumps(dw))
+        mer = pg.evaluate("async () => (await (await fetch('/api/competitors', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Mercor', website: 'mercor.com' }) })).json()).competitor.id")
+        add = lambda kind, target, label='': pg.evaluate("async ([c, k, t, l]) => { const r = await fetch('/api/watches', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ competitor_id: c, kind: k, target: t, label: l }) }); return [r.status, await r.json()]; }", [mer, kind, target, label])
+        r1 = [add('li_person', 'https://www.linkedin.com/in/someone-founder/', 'A Founder'), add('x_person', '@somefounder', 'A Founder'), add('li_company', 'https://www.linkedin.com/company/mercor-ai/posts'), add('website', 'https://example-ai.test/pricing')]
+        bad = [add('x_person', 'not a handle!'), add('li_person', 'https://www.linkedin.com/company/x'), add('funding', 'nope'), add('website', 'https://www.linkedin.com/company/x')]
+        check('Watches are added with tidied targets; bad ones are refused with a reason',
+              all(x[0] == 200 for x in r1) and r1[0][1]['watch']['target'] == 'https://www.linkedin.com/in/someone-founder' and r1[1][1]['watch']['target'] == 'somefounder' and r1[2][1]['watch']['target'] == 'https://www.linkedin.com/company/mercor-ai' and all(x[0] == 400 for x in bad), json.dumps([b[1].get('error') for b in bad]))
+        pg.evaluate('load()'); pg.wait_for_timeout(300)
+        pg.goto(ORIGIN + f'/#c/{mer}/signals'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('[data-act=sigall]')
+        pg.click('[data-act=sigall]')
+        pg.wait_for_function("() => /new signal/.test(document.querySelector('#toast').innerText)", timeout=30000)
+        sg = sql("SELECT kind, type, title, url, author, published_at FROM signals WHERE competitor_id = ? ORDER BY kind, published_at", [mer], 'all')['results']
+        by = {}
+        for x in sg: by.setdefault(x['kind'], []).append(x)
+        check('Check all reads every watch through treg: news (2 kept), papers (1), funding (1), LinkedIn person (2), X (2), company page (1)',
+              {k: len(v) for k, v in by.items()} == {'news': 2, 'papers': 1, 'funding': 1, 'li_person': 2, 'x_person': 2, 'li_company': 1} and by['papers'][0]['type'] == 'Papers & benchmarks', json.dumps({k: len(v) for k, v in by.items()}))
+        check('News about another company with the same name (MERCOR S.A.) is dropped', not any('S.A.' in (x['title'] or '') for x in sg))
+        check('Types come from the model for news and company posts; funding and people posts are typed directly',
+              {x['type'] for x in by['news']} == {'Funding', 'Lab partnerships'} and by['funding'][0]['type'] == 'Funding' and by['funding'][0]['title'] == 'Series C · $350M raised · valuation $10B' and all(x['type'] == 'Key people posts' for x in by['li_person'] + by['x_person']), json.dumps([(x['kind'], x['type'], x['title']) for x in sg]))
+        check('Dates are read from each provider\'s own field (ISO, Twitter style and Unix time)', all(x['published_at'] for x in sg), json.dumps([x['published_at'] for x in sg]))
+        check('X posts link to their own status pages', sorted(x['url'] for x in by['x_person']) == ['https://x.com/somefounder/status/1', 'https://x.com/somefounder/status/2'], json.dumps([x['url'] for x in by['x_person']]))
+        tk = [t for t in CALLS.get('treg', []) if t[1] == 'test-treg']
+        check('treg is called with the key in X-Treg-Token and each endpoint\'s own inputs', len(tk) >= 6 and any(t[0] == 'treg.x.user.posts' and '"username": "somefounder"' in (t[2] or '').replace('":"', '": "') for t in tk), str([t[0] for t in tk][:8]))
+        n_before = len(sg)
+        CALLS['site_version'] = 2
+        wid = r1[3][1]['watch']['id']
+        pg.evaluate(f"""async () => fetch('/api/signals/refresh', {{ method: 'POST', headers: {{ 'content-type': 'application/json' }}, body: JSON.stringify({{ watch_id: '{wid}' }}) }})""")
+        ws = sql("SELECT type, title, text FROM signals WHERE watch_id = ?", [wid], 'all')['results']
+        check('A website page: the first check saves a copy, the next one turns new lines into a "Website & launches" signal with a plain title',
+              len(ws) == 1 and ws[0]['type'] == 'Website & launches' and 'Enterprise plan' in ws[0]['text'] and 'Menu items' not in ws[0]['text'] and ws[0]['title'] == 'Pricing page adds an Enterprise plan', json.dumps(ws))
+        sql("UPDATE signal_watches SET next_check_at = 0", [], 'run')
+        pg.evaluate("async () => { const p = []; await window.__worker.default.scheduled({}, window.__env, { waitUntil: (x) => p.push(x) }); await Promise.all(p); }")
+        n_after = sql("SELECT COUNT(*) AS n FROM signals WHERE competitor_id = ?", [mer], 'all')['results'][0]['n']
+        check('The weekly check runs the watches again without duplicating signals', n_after == n_before + 1, f'{n_before} + 1 -> {n_after}')
+        pg.evaluate('load()'); pg.wait_for_timeout(300)
+        pg.goto(ORIGIN + '/#signals'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('.sg')
+        rows = len(pg.query_selector_all('.sg'))
+        tabs = None
+        pg.goto(ORIGIN + f'/#c/{mer}/signals'); pg.wait_for_selector('.tabs'); tabs = pg.inner_text('.tabs')
+        pg.screenshot(path=os.path.join(OUT, '6-signals.png'), full_page=True)
+        n_all = sql("SELECT COUNT(*) AS n FROM signals", [], 'all')['results'][0]['n']
+        check('Signals page lists them all, separate from postings; company pages switch between Jobs and Signals', rows == n_all and 'Jobs' in tabs and 'Signals' in tabs, f'{rows} rows; tabs: {tabs!r}')
+        pg.goto(ORIGIN + '/#competitors'); pg.wait_for_selector('.ck')
+        check('Home page shows the latest signals', 'Latest signals' in pg.inner_text('main') and len(pg.query_selector_all('main .sg')) == 6)
+        pg.evaluate(f"""async () => fetch('/api/watches/{wid}', {{ method: 'DELETE' }})""")
+        check('Removing a watch removes its signals', sql("SELECT COUNT(*) AS n FROM signals WHERE watch_id = ?", [wid], 'all')['results'][0]['n'] == 0)
+        pg.evaluate(f"""async () => fetch('/api/competitors/{mer}', {{ method: 'DELETE' }})""")
+        check('Deleting a company removes its watches and signals', sql("SELECT (SELECT COUNT(*) FROM signals WHERE competitor_id = ?) + (SELECT COUNT(*) FROM signal_watches WHERE competitor_id = ?) AS n", [mer, mer], 'all')['results'][0]['n'] == 0)
 
         # ---- Postings page and narrow layout
         pg.goto(ORIGIN + '/#postings'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('.po')

@@ -40,6 +40,16 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 dialog{border:1px solid var(--line);border-radius:15px;box-shadow:0 30px 60px -20px #0d162659;padding:0;width:min(440px,calc(100% - 32px));color:var(--ink)}
 dialog::backdrop{background:#0d162640}
 dialog form{display:grid;gap:16px;padding:24px}dialog label{display:grid;gap:6px;font-size:13px;color:var(--mut)}dialog .row{justify-content:flex-end}
+.tabs{display:flex;gap:4px;margin-top:22px;border-bottom:1px solid #2596be55}
+.tabs a{padding:10px 16px;color:var(--mut);text-decoration:none;font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;gap:8px;align-items:center}
+.tabs a:hover{color:var(--ink)}.tabs a[aria-current]{color:var(--ink);border-bottom-color:var(--edge)}.tabs em{font-style:normal;font-size:12.5px;color:var(--mut);background:#eef0f3;border-radius:99px;padding:0 8px}
+.sgl{display:grid}.sg{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:6px 16px;padding:14px 20px;border-top:1px solid var(--line);align-items:start}.sg:first-child{border-top:0}
+.sg .dt{font-size:13.5px;color:var(--mut);font-variant-numeric:tabular-nums;padding-top:2px}.sg .tt{font-weight:600;color:var(--ink);text-decoration:none}.sg a.tt:hover{color:var(--edge);text-decoration:underline}
+.sg .tx{font-size:14px;color:#3b4a64;margin-top:3px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}.sg .by{font-size:13px;color:var(--mut);margin-top:4px}
+.sg .tg{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:300px}
+.chip.t-fund{background:#e3f4e8;color:var(--ok)}.chip.t-web{background:#e6f4fa;color:#13708f}.chip.t-pap{background:#f1ecfb;color:#5b3fa3}.chip.t-evt{background:#fff0d6;color:var(--warm)}.chip.t-lab{background:#fde8f0;color:#9b2457}.chip.t-ppl{background:#eef3fa;color:#24508f}
+.addw{display:grid;grid-template-columns:200px minmax(0,1fr) minmax(0,220px) auto;gap:10px;padding:18px 20px;align-items:end}.addw label{display:grid;gap:6px;font-size:13px;color:var(--mut)}
+@container m (max-width:900px){.addw{grid-template-columns:minmax(0,1fr)}.sg{grid-template-columns:minmax(0,1fr)}.sg .tg{justify-content:flex-start}}
 .nav footer{margin-top:auto;border-top:1px solid #cfe0f6;padding:14px 18px 16px;font-size:13px;color:var(--mut);line-height:1.45;display:grid;gap:6px}
 .nav footer a{color:var(--mut)}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#9aa8bd;margin-right:7px;vertical-align:1px}.dot.on{background:#2a9d55}.dot.bad{background:var(--hot)}
@@ -144,6 +154,7 @@ td.act{text-align:right;white-space:nowrap}
   <ul>
     <li><a href="#competitors" data-nav="competitors"><svg class="ic" viewBox="0 0 24 24"><path d="M3 21V8l6-4 6 4v13M9 21v-5h6v5M15 11h6v10h-6"/></svg><span>Companies</span><em id="n-c"></em></a></li>
     <li><a href="#postings" data-nav="postings"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/></svg><span>Postings</span><em id="n-p"></em></a></li>
+    <li><a href="#signals" data-nav="signals"><svg class="ic" viewBox="0 0 24 24"><path d="M3 12h3l3-8 4 16 3-8h5"/></svg><span>Signals</span><em id="n-g"></em></a></li>
     <li><a href="#sources" data-nav="sources"><svg class="ic" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span>Sources</span><em id="n-s"></em></a></li>
   </ul>
   <h3>Companies</h3>
@@ -176,7 +187,7 @@ td.act{text-align:right;white-space:nowrap}
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const S = { competitors: [], sources: [], jobs: [], ready: false, db: null, error: null, open: new Set(), filt: {}, busy: {} };
+const S = { competitors: [], sources: [], jobs: [], watches: [], signals: [], kinds: {}, ready: false, db: null, error: null, open: new Set(), filt: {}, busy: {} };
 const DATA_KINDS = ['AI tutor or trainer', 'Annotator or labeler', 'Expert reviewer or rater'];
 const DAY = 864e5;
 
@@ -191,7 +202,7 @@ async function call(path, opts = {}) {
 async function load() {
   try {
     const st = await call('/api/state');
-    Object.assign(S, { competitors: st.competitors, sources: st.sources, jobs: st.jobs, ready: st.ready, exa: st.exa, apify: st.apify, db: true, error: null });
+    Object.assign(S, { competitors: st.competitors, sources: st.sources, jobs: st.jobs, watches: st.watches || [], signals: st.signals || [], kinds: st.kinds || {}, ready: st.ready, exa: st.exa, apify: st.apify, treg: st.treg, db: true, error: null });
   } catch (e) { S.db = false; S.error = e.message; }
   render();
   // A source that has never been checked (such as one added before the database existed) is read straight away.
@@ -202,7 +213,7 @@ const toast = (t) => { const el = $('#toast'); el.textContent = t; el.hidden = f
 // ---------- helpers
 const fmt = (d) => { if (!d) return '–'; const x = new Date(d); return isNaN(x) ? '–' : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
 const ago = (t) => { if (!t) return 'Not yet'; const d = Math.round((Date.now() - t) / DAY); return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : `${d} days ago`; };
-const until = (t) => { if (!t) return '–'; const d = Math.ceil((t - Date.now()) / DAY); return d <= 0 ? 'Due now' : d === 1 ? 'Tomorrow' : `In ${d} days`; };
+const until = (t) => { if (t == null) return '–'; const d = Math.ceil((t - Date.now()) / DAY); return d <= 0 ? 'Due now' : d === 1 ? 'Tomorrow' : `In ${d} days`; };
 const comp = (id) => S.competitors.find((c) => c.id === id);
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const open = (j) => !j.closed_at;
@@ -229,7 +240,8 @@ function nav(route) {
   $('#n-c').textContent = S.competitors.length || '';
   $('#n-p').textContent = S.jobs.filter(open).length || '';
   $('#n-s').textContent = S.sources.length || '';
-  $('#side-c').innerHTML = S.competitors.map((c) => `<li><a href="#c/${esc(c.id)}"${location.hash === `#c/${c.id}` ? ' aria-current="page"' : ''}>${tile(c, 's')}<span class="n">${esc(c.name)}</span><em>${jobsOf(c.id).length || ''}</em></a></li>`).join('') || '<li class="mut sm" style="padding:4px 12px">None yet</li>';
+  $('#n-g').textContent = S.signals.length || '';
+  $('#side-c').innerHTML = S.competitors.map((c) => `<li><a href="#c/${esc(c.id)}"${location.hash.split('/').slice(0, 2).join('/') === `#c/${c.id}` ? ' aria-current="page"' : ''}>${tile(c, 's')}<span class="n">${esc(c.name)}</span><em>${jobsOf(c.id).length || ''}</em></a></li>`).join('') || '<li class="mut sm" style="padding:4px 12px">None yet</li>';
   $('#st-db').innerHTML = S.db === false ? `<span class="dot bad"></span>Not connected: ${esc(S.error || '')}` : S.db ? '<span class="dot on"></span>Saved to the database' : '<span class="dot"></span>Loading…';
   $('#st-ai').innerHTML = S.db ? (S.ready ? `<span class="dot on"></span>Reading postings with a model` : '<span class="dot bad"></span>No model key: postings aren\'t read yet') : '';
   if (S.db && S.sources.some((x) => x.config?.kind === 'linkedin')) $('#st-ai').innerHTML += `<br>${S.apify ? '<span class="dot on"></span>Apify connected (LinkedIn)' : '<span class="dot bad"></span>No Apify token: LinkedIn can\'t be read'}`;
@@ -239,11 +251,14 @@ function render() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'competitors';
   let route = h, html = '', crumb = '';
   if (h.startsWith('c/')) {
-    const c = comp(h.slice(2));
+    const [cid, sub] = h.slice(2).split('/');
+    const c = comp(cid);
     route = 'competitors';
-    if (c) { html = pageCompetitor(c); crumb = `<a href="#competitors">AI training companies</a> / ${esc(c.name)}`; }
+    if (c && sub === 'signals') { html = pageCompanySignals(c); crumb = `<a href="#competitors">AI training companies</a> / <a href="#c/${esc(c.id)}">${esc(c.name)}</a> / Signals`; }
+    else if (c) { html = pageCompetitor(c); crumb = `<a href="#competitors">AI training companies</a> / ${esc(c.name)}`; }
     else { html = `<p class="empty">That company isn't here. <a href="#competitors">See all companies</a>.</p>`; crumb = 'AI training companies'; }
   } else if (h === 'postings') { html = pagePostings(); crumb = 'Postings'; }
+  else if (h === 'signals') { route = 'signals'; html = pageSignals(); crumb = 'Signals'; }
   else if (h === 'sources') { html = pageSources(); crumb = 'Sources'; }
   else { route = 'competitors'; html = pageCompetitors(); crumb = 'AI training companies'; }
   $('#main').innerHTML = html;
@@ -303,22 +318,31 @@ function pageCompetitors() {
     <section class="sec"><div class="top"><h2>Companies</h2></div>
       <div class="grid2">${cards || '<p class="card empty">No companies yet. Use “Add company” in the left panel.</p>'}</div>
     </section>
+    <section class="sec"><div class="top"><h2>Latest signals</h2><a class="btn sm" href="#signals">All signals</a></div>
+      <div class="card sgl">${S.signals.length ? [...S.signals].sort((a, b) => String(sigDate(b) || '').localeCompare(String(sigDate(a) || ''))).slice(0, 6).map((g) => signalRow(g, true)).join('') : '<p class="empty">No signals yet. Open a company and choose Signals to see what is watched.</p>'}</div>
+    </section>
     <section class="sec"><div class="top"><h2>Open postings by domain</h2><p class="note">All companies, tutor and trainer roles only.</p></div>
       <div class="card" style="padding:20px 22px"><div class="bars">${doms.length ? doms.map(([k, n]) => `<div class="bar"><span>${esc(k || 'Not read yet')}</span><div class="tr"><i style="width:${(n / maxD) * 100}%"></i></div><b>${n}</b></div>`).join('') : '<p class="mut">Nothing yet.</p>'}</div></div>
     </section>`;
 }
 
 // ---------- One competitor
+function companyHead(c, tab) {
+  const srcs = S.sources.filter((s) => s.competitor_id === c.id);
+  const nSig = S.signals.filter((g) => g.competitor_id === c.id).length;
+  return `<div class="ph">${tile(c, 'l')}<div><h1>${esc(c.name)}</h1><p class="mut">${c.website ? `<a href="${esc(c.website)}" target="_blank" rel="noopener">${esc(host(c.website))}</a> · ` : ''}${srcs.length} source${srcs.length === 1 ? '' : 's'} watched</p></div>${menu(c.id, c.name, 'del-comp')}</div>
+    <nav class="tabs" aria-label="${esc(c.name)}"><a href="#c/${esc(c.id)}"${tab === 'jobs' ? ' aria-current="page"' : ''}>Jobs <em>${jobsOf(c.id).length}</em></a><a href="#c/${esc(c.id)}/signals"${tab === 'signals' ? ' aria-current="page"' : ''}>Signals <em>${nSig}</em></a></nav>`;
+}
 function pageCompetitor(c) {
   const all = jobsOf(c.id, true), js = all.filter(open), data = js.filter(isData);
   const doms = tally(data.map((j) => j.fields?.domain));
   const newest = js.map((j) => j.posted_at).sort().pop();
   const srcs = S.sources.filter((s) => s.competitor_id === c.id);
-  return `<div class="ph">${tile(c, 'l')}<div><h1>${esc(c.name)}</h1><p class="mut">${c.website ? `<a href="${esc(c.website)}" target="_blank" rel="noopener">${esc(host(c.website))}</a> · ` : ''}${srcs.length} source${srcs.length === 1 ? '' : 's'} watched</p></div>${menu(c.id, c.name, 'del-comp')}</div>
+  return `${companyHead(c, 'jobs')}
     <div class="tiles">
-      <a href="#postings-sec"><b>${data.length}</b><span>open tutor postings</span></a>
-      <a href="#domains-sec"><b>${doms.filter(([k]) => k).length}</b><span>${doms.filter(([k]) => k).length === 1 ? 'domain' : 'domains'}</span></a>
-      <a href="#domains-sec"><b>${new Set(data.flatMap(countries)).size}</b><span>countries</span></a>
+      <a href="javascript:void 0" data-scroll="postings-sec"><b>${data.length}</b><span>open tutor postings</span></a>
+      <a href="javascript:void 0" data-scroll="domains-sec"><b>${doms.filter(([k]) => k).length}</b><span>${doms.filter(([k]) => k).length === 1 ? 'domain' : 'domains'}</span></a>
+      <a href="javascript:void 0" data-scroll="domains-sec"><b>${new Set(data.flatMap(countries)).size}</b><span>countries</span></a>
       <div><b>${newest ? fmt(newest).replace(/ \d{4}$/, '') : '–'}</b><span>newest posting</span></div>
     </div>
     <div class="sec">${hero(data, [[data.length, 'open'], [all.filter((j) => j.closed_at).length, 'no longer listed'], [all.filter((j) => j.status === 'pending' && open(j)).length, 'waiting to be read'], [all.filter((j) => j.status === 'failed' && open(j)).length, 'failed to read']])}</div>
@@ -414,6 +438,72 @@ function detail(j) {
   if (j.analysed_at) add('Read with', `${j.model || ''}, ${fmt(j.analysed_at)}`);
   return `<div class="det open"><dl>${rows.join('')}</dl><div class="row">${j.url ? `<a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">Open the posting ↗</a>` : ''}<button class="btn sm" data-full="${esc(j.id)}">Show the full description</button></div><pre hidden id="full-${esc(j.id)}"></pre></div>`;
 }
+// ---------- Signals (separate from jobs)
+const TYPE_CLS = { Funding: 't-fund', 'Website & launches': 't-web', 'Papers & benchmarks': 't-pap', Events: 't-evt', 'Lab partnerships': 't-lab', 'Key people posts': 't-ppl' };
+const SIG_TYPES = ['Website & launches', 'Funding', 'Papers & benchmarks', 'Events', 'Lab partnerships', 'Key people posts', 'Other'];
+const KIND_HELP = {
+  news: ['Search words', 'The company name, e.g. Mercor'], papers: ['Search words', 'The company or benchmark name, e.g. APEX Mercor'],
+  funding: ['Company domain', 'mercor.com'], li_company: ['LinkedIn company page', 'https://www.linkedin.com/company/mercor-ai'],
+  li_person: ['Their LinkedIn profile', 'https://www.linkedin.com/in/…'], x_person: ['Their X handle', '@handle'], website: ['Page link', 'https://company.com/blog'],
+};
+const sigDate = (g) => g.published_at || (g.found_at ? new Date(g.found_at).toISOString() : null);
+function signalRow(g, showComp) {
+  const c = comp(g.competitor_id), w = S.watches.find((x) => x.id === g.watch_id);
+  const title = g.title || (g.text || '').split('\n')[0].slice(0, 160) || g.url || 'Signal';
+  const text = g.title ? g.text : (g.text || '').split('\n').slice(1).join('\n');
+  const by = [g.author, g.url && host(g.url), w && (S.kinds[w.kind]?.label || w.kind)].filter(Boolean);
+  return `<article class="sg"><span class="dt"${g.published_at ? '' : ' title="No date on the item: this is when HE Pulse found it"'}>${esc(fmt(sigDate(g)))}${g.published_at ? '' : '<br><small>found</small>'}</span>
+    <div>${g.url ? `<a class="tt" href="${esc(g.url)}" target="_blank" rel="noopener">${esc(title)}</a>` : `<span class="tt">${esc(title)}</span>`}${text ? `<p class="tx">${esc(text)}</p>` : ''}${by.length ? `<p class="by">${esc(by.join(' · '))}</p>` : ''}</div>
+    <span class="tg">${showComp && c ? `<span class="chip">${esc(c.name)}</span>` : ''}<span class="chip ${TYPE_CLS[g.type] || ''}">${esc(g.type || 'Other')}</span></span></article>`;
+}
+function signalList(list, { cid = null } = {}) {
+  const key = 'sig:' + (cid || 'all'), f = (S.filt[key] ||= { type: '', comp: '', q: '' });
+  const types = tally(list.map((g) => g.type || 'Other')).map((x) => x[0]);
+  let shown = list.filter((g) => (!f.type || (g.type || 'Other') === f.type) && (!f.comp || g.competitor_id === f.comp)
+    && (!f.q || `${g.title || ''} ${g.text || ''} ${g.author || ''}`.toLowerCase().includes(f.q.toLowerCase())));
+  shown = shown.sort((a, b) => String(sigDate(b) || '').localeCompare(String(sigDate(a) || '')));
+  const sel = (name, label, opts, v) => `<label>${label}<select data-f="${name}" data-k="${esc(key)}"><option value="">All</option>${opts.map((o) => `<option value="${esc(o[0])}"${o[0] === v ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>`;
+  return `<div class="filters">${cid ? '' : sel('comp', 'Company', S.competitors.map((c) => [c.id, c.name]), f.comp)}${sel('type', 'Type', types.map((t) => [t, t]), f.type)}
+      <input type="search" data-f="q" data-k="${esc(key)}" value="${esc(f.q)}" placeholder="Search signals" aria-label="Search signals"><span class="note" style="margin-left:auto">${shown.length} signal${shown.length === 1 ? '' : 's'}</span></div>
+    <div class="card sgl">${shown.length ? shown.slice(0, 300).map((g) => signalRow(g, !cid)).join('') : '<p class="empty">No signals yet.</p>'}</div>`;
+}
+function watchTable(ws) {
+  if (!ws.length) return '<p class="empty">Nothing watched yet. Add something below.</p>';
+  return `<table><thead><tr><th>Watching</th><th>Kind</th><th>Signals</th><th>Last checked</th><th>Next check</th><th>Status</th><th></th></tr></thead><tbody>${ws.map((w) => {
+    const n = S.signals.filter((g) => g.watch_id === w.id).length, busy = S.busy['w:' + w.id] || S.busy['wc:' + w.competitor_id];
+    const st = w.last_error ? `<span class="st e" title="${esc(w.last_error)}">Can't read</span>` : w.status === 'paused' ? '<span class="st p">Paused</span>' : '<span class="st w">Watching</span>';
+    const link = /^https?:/.test(w.target) ? `<a class="lk sm" href="${esc(w.target)}" target="_blank" rel="noopener">${esc(w.target)}</a>` : w.kind === 'x_person' ? `<a class="lk sm" href="https://x.com/${esc(w.target)}" target="_blank" rel="noopener">x.com/${esc(w.target)}</a>` : w.target === (w.label || w.target) ? '' : `<span class="note" style="display:block">${esc(w.target)}</span>`;
+    return `<tr><td><b>${esc(w.label || w.target)}</b>${link}${w.last_error ? `<span class="err sm">${esc(w.last_error)}</span>` : ''}</td><td>${esc(S.kinds[w.kind]?.label || w.kind)}</td><td>${n}</td>
+      <td>${ago(w.last_checked_at)}</td><td>${w.status === 'paused' ? '–' : until(w.next_check_at)}</td><td>${st}</td>
+      <td class="act"><button class="btn sm" data-act="wcheck" data-id="${esc(w.id)}"${busy ? ' disabled' : ''}>${busy ? 'Checking…' : 'Check now'}</button>
+        <button class="btn sm ghost" data-act="wpause" data-id="${esc(w.id)}">${w.status === 'paused' ? 'Resume' : 'Pause'}</button>
+        <button class="btn sm ghost" data-act="wdel" data-id="${esc(w.id)}" aria-label="Stop watching ${esc(w.label || w.target)}">Remove</button></td></tr>`;
+  }).join('')}</tbody></table>`;
+}
+function pageCompanySignals(c) {
+  const ws = S.watches.filter((w) => w.competitor_id === c.id), list = S.signals.filter((g) => g.competitor_id === c.id);
+  const recent = list.filter((g) => Date.parse(sigDate(g)) > Date.now() - 30 * DAY).length;
+  const types = tally(list.map((g) => g.type || 'Other'));
+  const busy = S.busy['wc:' + c.id];
+  const kinds = Object.entries(S.kinds);
+  return `${companyHead(c, 'signals')}
+    <div class="tiles"><div><b>${list.length}</b><span>signals</span></div><div><b>${recent}</b><span>in the last 30 days</span></div><div><b>${ws.length}</b><span>things watched</span></div><div><b style="font-size:21px;line-height:1.35">${types[0] ? esc(types[0][0]) : '–'}</b><span>most common type</span></div></div>
+    <section class="sec"><div class="top"><div><h2>Watching</h2><p>What's watched for ${esc(c.name)}: news, papers, funding, LinkedIn and X posts from key people, and website pages. Each is checked every 7 days.</p></div>
+      <button class="btn p" data-act="sigall" data-id="${esc(c.id)}"${busy ? ' disabled' : ''}>${busy ? esc(busy.text || 'Checking…') : 'Check all now'}</button></div>
+      ${S.treg ? '' : '<p class="note err" style="margin-bottom:10px">No treg.to key on the Worker (TREG_TOKEN): news, papers, funding and posts can\'t be read yet. Website pages still work.</p>'}
+      <div class="card tw">${watchTable(ws)}</div>
+      <form class="card addw" id="f-watch" style="margin-top:12px"><input type="hidden" name="competitor_id" value="${esc(c.id)}">
+        <label>Watch<select name="kind">${kinds.map(([k, v]) => `<option value="${esc(k)}"${k === 'li_person' ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
+        <label><span id="w-what">${esc(KIND_HELP.li_person[0])}</span><input type="text" name="target" required maxlength="300" placeholder="${esc(KIND_HELP.li_person[1])}"></label>
+        <label>Name (optional)<input type="text" name="label" maxlength="80" placeholder="e.g. their name"></label>
+        <button class="btn p">Add</button></form>
+    </section>
+    <section class="sec"><div class="top"><div><h2>Signals</h2><p>Newest first. Each shows the item's own text and links to it.</p></div></div>${signalList(list, { cid: c.id })}</section>`;
+}
+function pageSignals() {
+  return `<div class="top"><div><h1>Signals</h1><p>What AI training companies are doing besides hiring: launches and website changes, funding, papers and benchmarks, events, lab partnerships, and posts from their key people. Kept separate from job postings.</p></div></div>${signalList(S.signals)}`;
+}
+
 function pagePostings() {
   return `<div class="top"><div><h1>Postings</h1><p>Every posting from every watched company, newest first.</p></div></div>${postingList(S.jobs)}`;
 }
@@ -525,8 +615,31 @@ document.addEventListener('click', async (e) => {
     catch (err) { t.textContent = 'Show the full description'; toast(err.message); }
     return;
   }
+  if (t.dataset.scroll) { document.getElementById(t.dataset.scroll)?.scrollIntoView({ behavior: 'smooth' }); return; }
   const act = t.dataset.act, id = t.dataset.id;
   if (!act) return;
+  if (act === 'wcheck' || act === 'sigall') {
+    const k = act === 'wcheck' ? 'w:' + id : 'wc:' + id;
+    S.busy[k] = { text: 'Checking…' }; render();
+    try {
+      const r = await call('/api/signals/refresh', { method: 'POST', body: act === 'wcheck' ? { watch_id: id } : { competitor_id: id } });
+      const errs = r.results.filter((x) => x.error);
+      delete S.busy[k]; await load();
+      toast(`${r.added} new signal${r.added === 1 ? '' : 's'}${errs.length ? ` · ${errs.length} couldn't be read` : ''}${r.results.some((x) => x.first) ? ' · website copy saved; changes show from the next check' : ''}`);
+    } catch (err) { delete S.busy[k]; await load(); toast(err.message); }
+    return;
+  }
+  if (act === 'wpause') {
+    const w = S.watches.find((x) => x.id === id);
+    try { await call(`/api/watches/${encodeURIComponent(id)}`, { method: 'PATCH', body: { status: w.status === 'paused' ? 'watching' : 'paused' } }); await load(); } catch (err) { toast(err.message); }
+    return;
+  }
+  if (act === 'wdel') {
+    const w = S.watches.find((x) => x.id === id), n = S.signals.filter((g) => g.watch_id === id).length;
+    if (!confirm(`Stop watching ${w?.label || w?.target} and remove its ${n} signal${n === 1 ? '' : 's'}? It can't be undone.`)) return;
+    try { await call(`/api/watches/${encodeURIComponent(id)}`, { method: 'DELETE' }); await load(); toast('Removed'); } catch (err) { toast(err.message); }
+    return;
+  }
   if (act === 'refresh') return refresh(id);
   if (act === 'retry') return refresh(id, true);
   if (act === 'pause') {
@@ -548,6 +661,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.q
 
 document.addEventListener('change', (e) => {
   const t = e.target;
+  if (t.name === 'kind' && t.closest('#f-watch')) { const h = KIND_HELP[t.value] || ['What to watch', '']; $('#w-what').textContent = h[0]; t.form.target.placeholder = h[1]; t.form.label.closest('label').hidden = !['li_person', 'x_person', 'website'].includes(t.value); return; }
   if (t.name === 'competitor_id' && t.closest('#f-src')) { const nc = $('#new-comp'); if (nc) { nc.hidden = t.value !== '__new'; nc.querySelector('input').required = t.value === '__new'; } return; }
   if (!t.dataset.f) return;
   const f = S.filt[t.dataset.k];
@@ -571,6 +685,16 @@ document.addEventListener('submit', async (e) => {
       form.reset(); $('#dlg-comp').close();
       await load(); toast(`${r.competitor.name} added. Now add a job-board link.`);
       location.hash = `#c/${r.competitor.id}`;
+    }
+    if (form.id === 'f-watch') {
+      const r = await call('/api/watches', { method: 'POST', body: fd });
+      form.reset(); await load(); toast('Added. Checking it now…');
+      S.busy['w:' + r.watch.id] = { text: 'Checking…' }; render();
+      try {
+        const c2 = await call('/api/signals/refresh', { method: 'POST', body: { watch_id: r.watch.id } });
+        const x = c2.results[0] || {};
+        toast(x.error ? `Added, but it couldn't be read: ${x.error}` : x.first ? 'Added. The page is saved; changes show from the next check.' : `${x.added || 0} signal${x.added === 1 ? '' : 's'} found`);
+      } finally { delete S.busy['w:' + r.watch.id]; await load(); }
     }
     if (form.id === 'f-src') {
       let cid = fd.competitor_id;
@@ -599,8 +723,10 @@ $('#q').addEventListener('input', (e) => {
   if (!q) { res.style.display = 'none'; return; }
   const cs = S.competitors.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 4);
   const js = S.jobs.filter((j) => `${j.title} ${j.fields?.spec_line || ''} ${j.fields?.subdomain || ''}`.toLowerCase().includes(q)).slice(0, 8);
+  const sg = S.signals.filter((g) => `${g.title || ''} ${g.text || ''}`.toLowerCase().includes(q)).slice(0, 5);
   res.innerHTML = cs.map((c) => `<a href="#c/${esc(c.id)}">${tile(c, 's')}<span>${esc(c.name)}<small>Company</small></span></a>`).join('')
     + js.map((j) => `<a href="#c/${esc(j.competitor_id)}" data-goto="${esc(j.id)}"><span>${esc(j.title)}<small>${esc(comp(j.competitor_id)?.name || '')} · ${esc(fmt(j.posted_at))}${j.fields?.domain ? ` · ${esc(j.fields.domain)}` : ''}</small></span></a>`).join('')
+    + sg.map((g) => `<a href="#c/${esc(g.competitor_id)}/signals"><span>${esc((g.title || g.text || '').slice(0, 90))}<small>Signal · ${esc(comp(g.competitor_id)?.name || '')} · ${esc(g.type || '')}</small></span></a>`).join('')
     || '<p>Nothing found.</p>';
   res.style.display = 'block';
 });

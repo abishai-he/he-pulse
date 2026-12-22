@@ -169,3 +169,16 @@ The project spec is `spec.md`, which has its own change log. This file covers th
 - The user asked for the repo to be public, because Cloudflare couldn't see it while it was private.
 - Checked first: no keys or passwords are tracked. Tracked files do show the GitHub account name, local folder paths and Lead-IQ's live address (in this log; Lead-IQ stays behind its password).
 - Made public.
+
+## 10. Day 2 (22 Dec 2026), up to 22 Dec 2026, 16:28 IST
+
+- **Cloudflare:** the first build failed on the placeholder D1 ID. It was removed so Wrangler binds or creates `he-pulse` by name, and the app is live at `https://he-pulse.abishai-nathanael-c92.workers.dev/` behind the password.
+- **Wording:** "competitors" became "AI training companies" (sidebar "Companies", "+ Add company"). SpaceX added 4 tutor roles, so 13 now; the tests count live postings.
+- **Design:** the home chart shows postings by company; backgrounds are white to very light grey, with `#2596be` edges.
+- **Mercor:**
+  - A general careers-page link extractor was discussed, but it can't work for Mercor (bot protection, links loaded by JavaScript).
+  - The user chose LinkedIn job posts through Apify (`harvestapi~linkedin-job-search`, no cookies) for `linkedin.com/company/mercor-ai`. It's built and tested; it needs `APIFY_TOKEN` to run live.
+- **Signals:**
+  - The user listed what to monitor besides jobs: websites and launches, funding, papers and benchmarks, events, lab partnerships, and key people's posts on X and LinkedIn.
+  - treg.to's public catalog was checked. It has endpoints for each, priced per call.
+  - Signals were built as a separate section (spec section 9). It needs `TREG_TOKEN` to run live. 49 tests pass.

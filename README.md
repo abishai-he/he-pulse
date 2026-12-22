@@ -1,6 +1,6 @@
 # HE Pulse
 
-Competitor hiring intelligence: watches competitors' job boards, reads every AI tutor and trainer posting, and breaks them down by domain, skills, experience, education, location and specific requirements. Each source is read again every 7 days. The full spec is `spec.md`.
+Intelligence on AI training companies: watches their job boards, reads every AI tutor and trainer posting, and breaks them down by domain, skills, experience, education, location and specific requirements. Each source is read again every 7 days. **Signals** (separate from jobs) watch news, papers, funding, LinkedIn and X posts from key people, and website pages. The full spec is `spec.md`.
 
 ## Set up on Cloudflare
 
@@ -10,6 +10,7 @@ Competitor hiring intelligence: watches competitors' job boards, reads every AI 
    - `APP_PASSWORD`: the team's sign-in password (required; without it nothing is served).
    - `OPENROUTER_API_KEY`: used to read postings with `openai/gpt-oss-120b`. Without it, postings are listed but not broken down.
    - `EXA_API_KEY`: needed for Mercor, which is read from Exa's search index. Without it, a Mercor source shows an error.
+   - `TREG_TOKEN`: needed for Signals (news, papers, funding, LinkedIn and X posts), through treg.to. Website-page signals work without it.
    - `APIFY_TOKEN`: needed for LinkedIn company pages (job posts through Apify's `harvestapi~linkedin-job-search`). Apify's free plan may stop HarvestAPI actors after 10 runs; Starter ($19 a month) lifts that.
 4. **Check:** sign in. The SpaceXSI tutors source is read straight away, and the sidebar should say "Saved to the database" and "Reading postings with a model".
 
@@ -21,7 +22,7 @@ SpaceX careers pages (their `programs=` and `disciplines=` filters), Greenhouse,
 
 ## Running locally
 
-`python3 test/local.py` serves the app at http://localhost:8787 with a SQLite file standing in for D1. Put `OPENROUTER_API_KEY=`, `EXA_API_KEY=` and `APIFY_TOKEN=` lines in `.dev.vars` (not committed) to use the real model and Exa.
+`python3 test/local.py` serves the app at http://localhost:8787 with a SQLite file standing in for D1. Put `OPENROUTER_API_KEY=`, `EXA_API_KEY=`, `APIFY_TOKEN=` and `TREG_TOKEN=` lines in `.dev.vars` (not committed) to use the real model and Exa.
 
 ## Tests
 
