@@ -1,0 +1,27 @@
+# HE Pulse
+
+Competitor hiring intelligence: watches competitors' job boards, reads every AI tutor and trainer posting, and breaks them down by domain, skills, experience, education, location and specific requirements. Each source is read again every 7 days. The full spec is `spec.md`.
+
+## Set up on Cloudflare
+
+1. **Database:** in the Cloudflare dashboard, go to Storage & Databases → D1 and create a database called `he-pulse`. Paste its ID into `wrangler.jsonc` (`database_id`). Tables are created on first use.
+2. **Worker:** go to Workers & Pages → Create → Import a repository, and pick this repo. It deploys on every push.
+3. **Settings:** under Worker → Settings → Variables and Secrets, add:
+   - `APP_PASSWORD`: the team's sign-in password (required; without it nothing is served).
+   - `OPENROUTER_API_KEY`: used to read postings with `openai/gpt-oss-120b`. Without it, postings are listed but not broken down.
+   - `EXA_API_KEY`: needed for Mercor, which is read from Exa's search index. Without it, a Mercor source shows an error.
+4. **Check:** sign in. The SpaceXSI tutors source is read straight away, and the sidebar should say "Saved to the database" and "Reading postings with a model".
+
+The hourly Cron Trigger is set in `wrangler.jsonc`. `keep_vars` keeps dashboard variables on deploy.
+
+## Supported job boards
+
+SpaceX careers pages (their `programs=` and `disciplines=` filters), Greenhouse, Ashby and Lever, read through public job-board APIs; and Mercor (`work.mercor.com/explore`), read from Exa's search index.
+
+## Running locally
+
+`python3 test/local.py` serves the app at http://localhost:8787 with a SQLite file standing in for D1. Put `OPENROUTER_API_KEY=` and `EXA_API_KEY=` lines in `.dev.vars` (not committed) to use the real model and Exa.
+
+## Tests
+
+`python3 test/harness.py` (needs Playwright for Python with Chromium). It runs the Worker in headless Chromium against a SQLite stand-in for D1, live public board APIs and a mocked model. Screenshots go to `test/out/`.

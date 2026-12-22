@@ -1,0 +1,16 @@
+{
+  "name": "he-pulse",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  // Every request runs the Worker first, so the password check covers the page and the API.
+  // Set APP_PASSWORD and OPENROUTER_API_KEY in Cloudflare (secret or plain variable). Never put them in this file.
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  // Storage: D1 database "he-pulse". Create it in the Cloudflare dashboard (Storage & Databases → D1), then paste its ID here.
+  // Tables are created on first use (src/db.js). Bindings added only in the dashboard are removed on the next deploy.
+  "d1_databases": [{ "binding": "DB", "database_name": "he-pulse", "database_id": "PASTE-D1-DATABASE-ID-HERE" }],
+  // Hourly: refresh sources whose 7 days are up, then read new postings.
+  "triggers": { "crons": ["7 * * * *"] },
+  "observability": { "enabled": true },
+  // Keep variables added in the dashboard (APP_PASSWORD, OPENROUTER_API_KEY) when deploying from the repo.
+  "keep_vars": true
+}

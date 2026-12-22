@@ -1,0 +1,203 @@
+# HE Pulse spec
+
+Started 21 December 2026. HE Pulse tracks competitors' hiring of AI data trainers and tutors. You give it a job-board link for a competitor. It reads every posting, breaks each one down by domain, skills, experience, education, location and specific requirements, lists the postings newest first, and reads the board again every 7 days. It's built like Lead-IQ's Monitor, and Lead-IQ's Accounts become Competitors.
+
+Folder: `/Users/abishai/he-pulse/`. Not deployed yet.
+
+## Change log
+
+Times are India Standard Time (IST).
+
+| # | Date and time | Change | Section | Files changed |
+|---|---|---|---|---|
+| 1 | 21 Dec 2026, 21:58 IST | Folder `he-pulse` created; app requested: competitor job boards → domain-wise breakdown of trainer and tutor postings, newest first, refreshed every 7 days, sources added and removed per competitor. | 1 | — |
+| 2 | 21 Dec 2026, 22:08 IST | First build: Worker, D1 storage, job-board readers (SpaceX careers, Greenhouse, Ashby, Lever), posting analysis on OpenRouter, hourly schedule with a 7-day refresh per source, and the page (Competitors, competitor page, Postings, Sources). Seeded with SpaceXSI's tutors page, the only source for now (user: "keep it only for tutors page now"). 25 tests pass with live board data and a mocked model. | 2–8 | All (new) |
+| 3 | 21 Dec 2026, 22:29 IST | "Add competitor" moved to the left panel as a "+ Add competitor" button under the competitor list; it opens a small form (name, optional website). Removed from the Competitors page. Also: a local server (`test/local.py`, http://localhost:8787) to try the app without deploying. | 5 | `public/index.html`, `test/local.py` (new), `.gitignore` |
+| 4 | 21 Dec 2026, 22:31 IST | Asked to add `https://work.mercor.com/explore`. Not added: Mercor has no public job-board API for expert roles, its listings come from an internal API (calling it directly was blocked as unauthorized access), and Cloudflare bot protection blocks all automated requests to work.mercor.com and mercor.com, including robots.txt and the sitemap. Options put to the user: paste or upload listings by hand, or a licensed job-data provider. | 2, 8 | Spec only |
+| 5 | 21 Dec 2026, 22:37 IST | Mercor added as a monitored source, read from Exa's search index (`EXA_API_KEY`). Adding `work.mercor.com/explore` (with or without `listingId`) runs 16 Exa searches by field, limited to work.mercor.com and to Exa's stored copies (`livecrawl: never`), so Mercor's site is never contacted. Each listing becomes a posting linked as `work.mercor.com/explore?listingId=…&page=1`. Re-read every 7 days like other sources; new listings are added and changed ones re-read. These postings are never marked "No longer listed" (a missing search result doesn't prove removal); "Last seen" shows instead. Undated listings are dated when first seen, and labelled. Not yet run live: needs an Exa key. 31 tests pass. | 2, 3, 8 | `src/boards.js`, `src/worker.js`, `src/db.js`, `public/index.html`, `test/harness.py`, `test/local.py` |
+| 6 | 21 Dec 2026, 22:38 IST | Plan: the user deploys HE Pulse on Cloudflare and tests it; the other competitors are backfilled after that. | 8 | Spec only |
+| 7 | 21 Dec 2026, 22:41 IST | Decided: the $5 Workers Paid plan (avoids the free plan's 10 ms CPU limit on SpaceX's 3.4 MB job list). The user creates the GitHub repo and makes the first commit. | 6, 8 | Spec only |
+
+---
+
+## 1. What it's for
+
+- **Input:** a job-board link per competitor, as in Lead-IQ's Monitor. Each competitor can have several sources, added and removed at any time.
+- **For each posting:** the job description is read in full, then broken down into fixed fields (section 4).
+- **Order:** postings are listed by the date they were posted, newest first.
+- **Refresh:** each source is read again 7 days after its last check.
+- **Breakdown:** per competitor and per domain (finance, maths, engineering, languages…), what the postings ask for: skills, experience, education, locations, languages, and the most specific requirements, such as "CUDA specialist in hardware with 12+ years of GPU kernel engineering, based in England".
+- **Lean, as in Lead-IQ:** the app shows what the postings say, with a link to each one. It writes no commentary of its own.
+
+## 2. Sources and how boards are read
+
+Only public, documented job-board APIs are used. Rendered pages aren't scraped, and no one's private or internal endpoints are called.
+
+| Link | Read through |
+|---|---|
+| `spacex.com/careers/jobs?programs=…&disciplines=…` | SpaceX's two public Greenhouse boards, `spacex` (US) and `spacexglobal`. The page's filters map onto the Greenhouse fields "Program" and "Discipline". |
+| `boards.greenhouse.io/<b>`, `job-boards.greenhouse.io/<b>`, embed links | Greenhouse Job Board API |
+| `jobs.ashbyhq.com/<org>` | Ashby Posting API (descriptions and pay included) |
+| `jobs.lever.co/<org>` | Lever Postings API |
+| `work.mercor.com/explore` (any Mercor link) | Exa's search index: 16 searches by field (software, maths, physics, chemistry, biology, medicine, law, finance, accounting, consulting, languages, writing, data science, hardware, engineering, generalist), up to 25 results each, limited to `work.mercor.com/jobs/` pages and Exa's stored copy. About $0.03 per search with page text, so about $0.50 per weekly refresh. |
+| LinkedIn | Refused: it needs a login |
+| Anything else | Refused for now with "This job board isn't supported yet" |
+
+- **Filter matching:** a filter value matches when it equals the board's value, or when all its words are in it. So "Tutors" matches "Human Data - Tutors", but not "Human Data - Engineering & Operations".
+- **Large boards:** SpaceX's US board has about 3,600 jobs (3.4 MB). It's fetched without descriptions and scanned as text, and only the jobs that could match are parsed. That keeps CPU time low on Workers. The matching jobs' descriptions are then fetched one at a time (about 10 KB each).
+- **Why not the expert marketplaces yet:** Mercor's, micro1's, Turing's and Outlier's expert job boards load their listings from their own internal APIs, not from a public job-board API. Mercor's Ashby board lists only its own staff roles, not expert or tutor roles. These are left out until there's an approved way to read them.
+
+### First source: SpaceXSI tutors (21 Dec 2026)
+
+- Link: `https://www.spacex.com/careers/jobs?programs=SpaceXSI&disciplines=Tutors`
+- On 21 Dec 2026 it lists **9 postings**: AI Tutor in Icelandic, Irish and Maltese (all "Temporary"), each in the United States (posted 2 Dec 2026), the United Kingdom and Australia (posted 18 Dec 2026, IST). The same 9 show on SpaceX's own page.
+- SpaceXSI's other human-data roles, such as Human Data Engineer, have a different discipline ("Human Data - Engineering & Operations"), so they aren't included.
+- The competitor and source are added to the database once, when it first starts. Deleting them keeps them deleted.
+
+## 3. Refresh, schedule and changes
+
+- **Hourly Cron Trigger** (`7 * * * *`):
+  1. It picks up to 2 watched sources whose next check is due and reads their listings again.
+  2. It then reads up to 10 postings waiting to be read.
+- **After a check,** the next one is 7 days later. A failed check is retried after 1 day, and the error shows on the source.
+- **New posting:** added as "Waiting to be read".
+- **Changed posting** (the board's update date moved): its description is fetched again. It goes back to the model only if the text actually changed. SpaceX updates every job's date at once, so this check avoids paying to read unchanged postings again.
+- **Posting gone from the board:** kept, marked "No longer listed since <date>", and hidden unless "Show no longer listed" is ticked. If it comes back, it reopens without being read again.
+- **Safeguard:** if a board that had postings suddenly returns none, the first time the postings stay open and the source shows "No postings were found this time…". Only a second empty result in a row closes them. This stops an outage, or a change in how a board lists jobs, from closing everything.
+- **"Refresh now"** on a source reads its listing at once, then reads the new postings in batches of 10. The button shows progress ("Reading 4/9").
+- **Paused sources** aren't checked.
+
+## 4. Reading a posting
+
+- **Model:** `openai/gpt-oss-120b` on OpenRouter, the same open-weight model Lead-IQ uses.
+  - JSON mode, temperature 0, routed only to providers that don't collect data.
+  - One corrective retry when the reply isn't valid JSON.
+  - The key is `OPENROUTER_API_KEY` on the Worker and never reaches the browser.
+- **Rule:** extract only what the posting states. Anything not stated stays empty.
+- **Fields:**
+
+| Field | Values |
+|---|---|
+| `role_kind` | AI tutor or trainer; Annotator or labeler; Expert reviewer or rater; Human data operations or engineering; Not a data role |
+| `domain` | Languages & Linguistics, Mathematics, Physics, Chemistry, Biology & Life Sciences, Medicine & Healthcare, Finance & Accounting, Law, Business & Economics, Software & Coding, Hardware & GPUs, Engineering, Data Science & ML, Humanities & Social Sciences, Writing & Creative, Audio, Music & Voice, Images, Design & Video, Safety & Red-teaming, Generalist, Other |
+| `subdomain` | The specialism, as specific as the posting allows (for example Maltese, GPU kernel engineering) |
+| `specifics` | The most distinctive requirements (for example "CEFR C1 Maltese", "12+ years GPU kernels") |
+| `skills_required`, `skills_preferred`, `tools`, `certifications` | Short lists |
+| `languages` | Language and level as written (for example CEFR C1, Native) |
+| `experience` | Minimum and maximum years, area, and the posting's wording |
+| `education` | Minimum level (None stated, High school, Associate, Bachelor, Master, PhD, Professional degree), fields, required or preferred |
+| `locations` | Country, city, remote |
+| `employment` | Type (Temporary, Contract, Freelance, Permanent, Internship), schedule, length, hours |
+| `pay` | Only when numbers are stated |
+| `visa_sponsorship` | Yes, no or not stated |
+| `modality` | Data worked on: Text, Audio & speech, Images, Video, Code, Multimodal |
+| `spec_line` | One plain line built from those facts, most specific first |
+
+- **Domain** means the expertise the hire brings. A language tutor is "Languages & Linguistics" even when the data is audio, and GPU or CUDA work is "Hardware & GPUs".
+- Every value is checked against its list or type before it's saved. Each posting records the model and the date it was read.
+- **Cost:** about 3,000–5,000 tokens per posting, well under $0.001 each. The 9 SpaceXSI postings cost under a cent.
+
+## 5. The page
+
+Lead-IQ's look: a left sidebar, sky-blue, Geist Serif for headings, Geist for text, white only.
+
+- **Competitors** (`#competitors`):
+  - A blue panel with new postings by week (last 12 weeks), plus totals: competitors, open tutor postings, domains, countries.
+  - Competitor cards: open postings, countries, newest posting, top domains, and a ⋯ menu with Delete.
+  - A bar chart of open postings by domain across all competitors.
+- **Competitor page** (`#c/<id>`):
+  - Count tiles and the weekly chart, with open, no longer listed, waiting and failed counts.
+  - **Sources:** a table with page, postings, last checked, next check, status, and Refresh now, Retry failed, Pause or Resume, and Remove. There's also a form to add a source.
+  - **By domain:** one card per domain, with:
+    - each posting's line;
+    - specialisms, specific asks, required and preferred skills, languages, experience, education, locations, employment, tools, certifications, pay and data worked on;
+    - counts on each (for example "Maltese · CEFR C1+ ×3").
+  - **Postings:** newest first, with filters for domain and country, "Tutor and trainer roles only" (on by default) and "Show no longer listed". Clicking a posting opens:
+    - every field;
+    - the board's own fields;
+    - when it was first seen and which model read it;
+    - "Open the posting" and "Show the full description".
+- **Postings** (`#postings`): every posting from every competitor, with the same filters plus competitor and a text search.
+- **Sources** (`#sources`):
+  - Add a link, and choose a competitor or "New competitor…".
+  - The board is read straight away, then its postings are read.
+  - Below the form is a table of every source.
+- **Search** in the top bar finds competitors and postings, and opens the posting chosen.
+- **Deleting** a competitor removes its sources and postings. Removing a source removes its postings. Both ask for confirmation, with counts.
+- **Add competitor:** a "+ Add competitor" button in the left panel, under "Your competitors", opens a small form (name and optional website); the new competitor's page opens next. *Until 21 Dec 2026 this form sat on the Competitors page.*
+- **Sidebar footer:** database status, whether a model key is set, and Sign out.
+
+## 6. Platform
+
+- **Cloudflare Worker** serving the page and API (`src/worker.js`).
+- **Sign-in:** one shared password, `APP_PASSWORD`, the same as Lead-IQ (`src/auth.js`).
+  - A signed cookie lasts 30 days.
+  - API calls from other sites are refused.
+  - With no password set, nothing is served.
+- **D1** (binding `DB`, database `he-pulse`). Tables are created on first use (`src/db.js`):
+  - `competitors`;
+  - `sources`, with config, status, every-7-days timing, last error and count found;
+  - `jobs`, with listing fields, description, content hash, status, read fields, model, first seen, last seen and closed.
+- **API**, all behind sign-in:
+
+| Method | Path | Does |
+|---|---|---|
+| GET | `/api/ping` | Is a model key set; is D1 connected |
+| GET | `/api/state` | Competitors, sources and up to 5,000 postings (without descriptions) |
+| POST | `/api/competitors` | Add a competitor |
+| DELETE | `/api/competitors/:id` | Delete it, with its sources and postings |
+| POST | `/api/sources` | Add a source, then read its listing at once |
+| POST | `/api/sources/:id/refresh` | Read the listing again |
+| PATCH | `/api/sources/:id` | Pause or resume |
+| DELETE | `/api/sources/:id` | Remove it and its postings |
+| POST | `/api/analyse` | Read up to 10 waiting postings; `retryFailed` re-queues failed ones |
+| GET | `/api/jobs/:id` | One posting's full description |
+
+- **Limits:** each request makes at most about 22 outgoing calls (10 descriptions, 10 model calls, 2 board lists), inside the free plan's 50. CPU time on the free plan is 10 ms per request; scanning SpaceX's 3.4 MB list is the heaviest step. If it fails on the free plan, the $5 Workers Paid plan is the fix.
+
+## 7. Tests (21 Dec 2026)
+
+`python3 test/harness.py` runs the real Worker code in headless Chromium. Live data came from Greenhouse and Ashby's public APIs; the model was mocked. **25 of 25 passed:**
+
+- **Link handling:**
+  - The SpaceX tutors link maps to both boards with both filters.
+  - Greenhouse, embed, Ashby and Lever links are recognised.
+  - LinkedIn, unsupported boards and non-links are refused with a reason.
+- **Board reading:**
+  - "Tutors" matches only SpaceXSI's tutor discipline.
+  - HTML becomes plain text.
+  - The board scan works with any JSON spacing and with braces inside titles.
+- **First run:**
+  - The seeded source found the 9 SpaceXSI tutor postings.
+  - All 9 were read, and one bad model reply was fixed by the retry.
+  - The lists were fetched without descriptions, then 9 descriptions one by one.
+- **Display:**
+  - Postings appear newest first.
+  - The domain breakdown shows languages with levels, locations and employment.
+  - A posting opens to its fields and full description.
+- **Schedule:**
+  - A scheduled run re-reads a due source, marks a removed posting "No longer listed" and sets the next check 7 days later.
+  - Unchanged postings weren't sent to the model again.
+  - An empty board once keeps postings open; twice in a row closes them. When they come back, they reopen without being read again.
+- **Managing sources:**
+  - Adding Mercor's Ashby board from the Sources page created the competitor and read its 95 postings.
+  - A LinkedIn link is refused on the page.
+  - Pause and resume work.
+  - Deleting a competitor removes it, its sources and its postings.
+  - The Postings page and its "Show no longer listed" filter work.
+- **Sign-in:** signed-out calls get 401, the page redirects to sign-in, cross-site calls get 403, and with no password set the app answers 503.
+- **No page errors.**
+
+**Not yet tested live:** real model output (needs `OPENROUTER_API_KEY`), and the Worker on Cloudflare itself (CPU limit, Cron).
+
+## 8. Open items
+
+1. **Deploy:**
+   - a GitHub repo;
+   - a Cloudflare Worker built from it;
+   - a D1 database `he-pulse` with its ID in `wrangler.jsonc`;
+   - `APP_PASSWORD` and `OPENROUTER_API_KEY` in the dashboard.
+2. **Check the model's real output** on the 9 SpaceXSI postings.
+3. **Mercor:** built on Exa's search index (row 5). Add `EXA_API_KEY` and check coverage: how many of the explore page's listings Exa has, and how fresh its copies are.
+4. **More competitors:** Mercor, micro1, Turing, Outlier, Alignerr, Handshake AI and others list expert roles on their own marketplaces, not public job-board APIs. Decide on an approved way to read them (for example a provider with permission, or the company's own feed if it offers one).
+5. **Repeated roles:** the same role posted in several countries appears once per country, so its domain line repeats. These could be grouped into one line listing the countries.

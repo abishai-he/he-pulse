@@ -1,0 +1,191 @@
+// HE Pulse: competitor hiring intelligence. Watches competitors' job boards, reads every posting, and breaks the
+// AI tutor and trainer roles down by domain, skills, experience, education, location and specifics.
+// Settings (Cloudflare dashboard): APP_PASSWORD (sign-in), OPENROUTER_API_KEY (reading postings), EXA_API_KEY (Mercor). D1 binding DB.
+
+import { gate } from './auth.js';
+import { parseSource, listJobs, fetchJob, BoardError } from './boards.js';
+import { analyseJob, MODEL, DOMAINS } from './analyse.js';
+import { ensure, loadState, getSource, saveListing, sourceFailed, hash } from './db.js';
+
+const BATCH = 10; // postings read per request: each is up to 2 outgoing calls (description + model), inside the free plan's 50
+const DUE_PER_RUN = 2; // sources refreshed per scheduled run
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+const err = (e) => json({ error: String(e?.message || e).slice(0, 300) }, e?.status && e.status < 600 ? e.status : 500);
+const id = (p) => `${p}-${crypto.randomUUID().slice(0, 8)}`;
+const clip = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+
+// Re-reads a source's listing and saves it.
+async function refreshSource(env, src) {
+  try {
+    const list = await listJobs(src.config, env);
+    return await saveListing(env, src, list);
+  } catch (e) {
+    await sourceFailed(env, src.id, e?.message || e);
+    throw e;
+  }
+}
+
+// Reads up to BATCH pending postings (optionally for one source): fetches the description if needed, skips the model
+// when the description is unchanged since it was last read, and saves the fields.
+async function processPending(env, sourceId = null, limit = BATCH) {
+  const db = env.DB;
+  const q = sourceId
+    ? db.prepare("SELECT * FROM jobs WHERE status = 'pending' AND closed_at IS NULL AND source_id = ?1 ORDER BY posted_at DESC LIMIT ?2").bind(sourceId, limit)
+    : db.prepare("SELECT * FROM jobs WHERE status = 'pending' AND closed_at IS NULL ORDER BY posted_at DESC LIMIT ?1").bind(limit);
+  const rows = (await q.all()).results;
+  const srcs = new Map();
+  let done = 0, failed = 0, skipped = 0;
+  for (const r of rows) {
+    try {
+      if (!srcs.has(r.source_id)) srcs.set(r.source_id, await getSource(env, r.source_id));
+      const src = srcs.get(r.source_id);
+      if (!src) { await db.prepare('DELETE FROM jobs WHERE id = ?1').bind(r.id).run(); continue; }
+      let content = r.content, h = r.content_hash;
+      const fresh = await fetchJob(src.config, r.ext); // Greenhouse: the description is fetched per posting
+      if (fresh !== null) {
+        const nh = await hash(fresh);
+        if (nh === h && r.fields) { // same description as last time: keep the fields
+          await db.prepare("UPDATE jobs SET status = 'analysed', error = NULL WHERE id = ?1").bind(r.id).run();
+          skipped++; continue;
+        }
+        content = fresh; h = nh;
+      }
+      if (!content) throw new Error('The posting has no description.');
+      let meta = {}; try { meta = JSON.parse(r.meta || '{}'); } catch {}
+      const a = await analyseJob(env, { title: r.title, location: r.location, meta, content });
+      await db.prepare("UPDATE jobs SET content = ?2, content_hash = ?3, status = 'analysed', fields = ?4, domain = ?5, role_kind = ?6, model = ?7, analysed_at = ?8, error = NULL WHERE id = ?1")
+        .bind(r.id, content, h, JSON.stringify(a.fields), a.fields.domain, a.fields.role_kind, a.model, Date.now()).run();
+      done++;
+    } catch (e) {
+      failed++;
+      await db.prepare("UPDATE jobs SET status = 'failed', error = ?2 WHERE id = ?1").bind(r.id, String(e?.message || e).slice(0, 300)).run();
+    }
+  }
+  const left = sourceId
+    ? await db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status = 'pending' AND closed_at IS NULL AND source_id = ?1").bind(sourceId).first()
+    : await db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status = 'pending' AND closed_at IS NULL").first();
+  return { done, skipped, failed, pending: left?.n ?? 0 };
+}
+
+async function body(request) {
+  try { return await request.json(); } catch { throw new BoardError('The body must be JSON.', 400); }
+}
+
+async function api(request, env, url) {
+  const p = url.pathname, m = request.method;
+  if (p === '/api/ping') return json({ ok: true, model: MODEL, ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, db: !!env.DB, domains: DOMAINS });
+  const origin = request.headers.get('origin');
+  if (origin && origin !== url.origin) return json({ error: 'Not allowed from this site.' }, 403);
+  if (!env.DB) return json({ error: 'No database is connected (D1 binding DB).' }, 503);
+  await ensure(env, parseSource);
+  const db = env.DB;
+  let r;
+
+  if (p === '/api/state') return m === 'GET' ? json({ ...(await loadState(env)), ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY }) : json({ error: 'Use GET.' }, 405);
+
+  // Competitors
+  if (p === '/api/competitors' && m === 'POST') {
+    const b = await body(request);
+    const name = clip(b?.name, 80);
+    if (!name) throw new BoardError('Give the competitor a name.');
+    let website = clip(b?.website, 300) || null;
+    if (website && !/^https?:\/\//i.test(website)) website = `https://${website}`;
+    const dupe = await db.prepare('SELECT id FROM competitors WHERE lower(name) = lower(?1)').bind(name).first();
+    if (dupe) throw new BoardError(`${name} is already a competitor.`, 409);
+    const c = { id: id('c'), name, website, created_at: Date.now() };
+    await db.prepare('INSERT INTO competitors (id, name, website, created_at) VALUES (?1, ?2, ?3, ?4)').bind(c.id, c.name, c.website, c.created_at).run();
+    return json({ competitor: c });
+  }
+  if ((r = p.match(/^\/api\/competitors\/([\w-]{1,60})$/)) && m === 'DELETE') {
+    await db.batch([
+      db.prepare('DELETE FROM jobs WHERE competitor_id = ?1').bind(r[1]),
+      db.prepare('DELETE FROM sources WHERE competitor_id = ?1').bind(r[1]),
+      db.prepare('DELETE FROM competitors WHERE id = ?1').bind(r[1]),
+    ]);
+    return json({ deleted: r[1] });
+  }
+
+  // Sources
+  if (p === '/api/sources' && m === 'POST') {
+    const b = await body(request);
+    const comp = await db.prepare('SELECT id FROM competitors WHERE id = ?1').bind(clip(b?.competitor_id, 60)).first();
+    if (!comp) throw new BoardError('Choose a competitor for this source.');
+    const link = clip(b?.url, 1000);
+    const cfg = parseSource(link);
+    const dupe = await db.prepare('SELECT id FROM sources WHERE competitor_id = ?1 AND url = ?2').bind(comp.id, link).first();
+    if (dupe) throw new BoardError('That link is already watched for this competitor.', 409);
+    const now = Date.now();
+    const s = { id: id('src'), competitor_id: comp.id, url: link, label: clip(b?.label, 120) || cfg.label, config: cfg };
+    await db.prepare('INSERT INTO sources (id, competitor_id, url, label, config, next_check_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)')
+      .bind(s.id, s.competitor_id, s.url, s.label, JSON.stringify(cfg), now).run();
+    let listing = null, error = null;
+    try { listing = await refreshSource(env, s); } catch (e) { error = String(e?.message || e).slice(0, 300); }
+    return json({ source: s, listing, error });
+  }
+  if ((r = p.match(/^\/api\/sources\/([\w-]{1,60})(\/refresh)?$/))) {
+    const src = await getSource(env, r[1]);
+    if (!src) return json({ error: 'No such source.' }, 404);
+    if (r[2]) {
+      if (m !== 'POST') return json({ error: 'Use POST.' }, 405);
+      return json(await refreshSource(env, src));
+    }
+    if (m === 'DELETE') {
+      await db.batch([db.prepare('DELETE FROM jobs WHERE source_id = ?1').bind(src.id), db.prepare('DELETE FROM sources WHERE id = ?1').bind(src.id)]);
+      return json({ deleted: src.id });
+    }
+    if (m === 'PATCH') {
+      const b = await body(request);
+      if (!['watching', 'paused'].includes(b?.status)) throw new BoardError('Status is "watching" or "paused".');
+      await db.prepare('UPDATE sources SET status = ?2 WHERE id = ?1').bind(src.id, b.status).run();
+      return json({ id: src.id, status: b.status });
+    }
+    return json({ error: 'Use POST, PATCH or DELETE.' }, 405);
+  }
+
+  // Reading postings, a batch at a time (the page calls this until nothing is pending)
+  if (p === '/api/analyse' && m === 'POST') {
+    const b = await body(request);
+    if (b?.retryFailed) {
+      const q = b?.source_id ? db.prepare("UPDATE jobs SET status = 'pending' WHERE status = 'failed' AND source_id = ?1").bind(clip(b.source_id, 60)) : db.prepare("UPDATE jobs SET status = 'pending' WHERE status = 'failed'");
+      await q.run();
+    }
+    if (!env.OPENROUTER_API_KEY) return json({ error: 'OPENROUTER_API_KEY is not set on the Worker, so postings can\'t be read yet.' }, 503);
+    return json(await processPending(env, clip(b?.source_id, 60) || null));
+  }
+  if ((r = p.match(/^\/api\/jobs\/([^/]{1,200})$/)) && m === 'GET') {
+    const row = await db.prepare('SELECT content FROM jobs WHERE id = ?1').bind(decodeURIComponent(r[1])).first();
+    return row ? json({ content: row.content }) : json({ error: 'No such posting.' }, 404);
+  }
+  return json({ error: 'Not found.' }, 404);
+}
+
+export default {
+  async fetch(request, env) {
+    const blocked = await gate(request, env);
+    if (blocked) return blocked;
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/')) {
+      try { return await api(request, env, url); } catch (e) { return err(e); }
+    }
+    const res = await env.ASSETS.fetch(request);
+    const out = new Response(res.body, res);
+    out.headers.set('cache-control', url.pathname.startsWith('/fonts/') ? 'public, max-age=31536000, immutable' : 'private, no-store');
+    return out;
+  },
+
+  // Hourly: refresh sources whose 7 days are up, then read pending postings.
+  async scheduled(event, env, ctx) {
+    if (!env.DB) return;
+    ctx.waitUntil((async () => {
+      await ensure(env, parseSource);
+      const due = (await env.DB.prepare("SELECT * FROM sources WHERE status = 'watching' AND (next_check_at IS NULL OR next_check_at <= ?1) ORDER BY next_check_at LIMIT ?2")
+        .bind(Date.now(), DUE_PER_RUN).all()).results;
+      for (const s of due) { try { await refreshSource(env, { ...s, config: JSON.parse(s.config) }); } catch { /* recorded on the source */ } }
+      if (env.OPENROUTER_API_KEY) await processPending(env, null, BATCH);
+    })());
+  },
+};
+
+export { refreshSource, processPending };
