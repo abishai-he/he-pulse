@@ -197,3 +197,11 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - papers: APEX-Accounting and OWE-Bench.
 - **Costs:** treg's real charges come in `x-treg-cost-micro`. The company lookup was $0.004, not the $0.001 listed.
 - **Backfill:** `test/backfill_mercor.py` is ready. It runs against the Cloudflare D1 database once the user shares its details. Total treg spend so far is about $0.17 of the $1 credit.
+
+## 12. Live database and Mercor backfill (22 Dec 2026, 22:12 IST)
+
+- **Database:** the user chose D1 `he-pulse` (`32ec64e7-dcc0-4e30-97fc-17982c12d6c3`). It's pinned in `wrangler.jsonc`.
+- **Access token:** the first credential pasted was a `cfk_` API key, which Cloudflare refused. The user replaced it with an account API token (`cfat_`) limited to D1 Edit. Only its length and prefix were ever shown; it stays in `.dev.vars`, which is never committed.
+- **Backfill:** `test/backfill_mercor.py --d1` loaded Mercor, its LinkedIn source and 122 jobs with descriptions into the live database.
+- **Before the backfill,** the live database held SpaceXSI's 13 postings, all waiting to be read. So the Worker needs `OPENROUTER_API_KEY`.
+- **treg:** $0.84 of the $1 credit left.
