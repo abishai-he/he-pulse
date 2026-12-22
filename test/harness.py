@@ -108,7 +108,7 @@ def route_out(route):
           'aviato.companies.funding_rounds': {'fundingRounds': [{'id': 1, 'announcedOn': '2026-02-17T00:00:00.000Z', 'moneyRaised': 350000000, 'stage': 'Series C', 'valuation': {'exact': 10000000000}, 'leadCompanyInvestorList': [{'name': 'Example Capital'}]}]},
           'treg.linkedin.user.posts': {'data': {'posts': [{'text': 'We just opened 500 new expert roles in finance and law.', 'postUrl': 'https://www.linkedin.com/feed/update/1', 'postedAt': '2026-12-19T10:00:00Z'}, {'text': 'Speaking at NeurIPS next week.', 'postUrl': 'https://www.linkedin.com/feed/update/2', 'postedAt': '2026-12-01T10:00:00Z'}]}},
           'treg.x.user.posts': {'tweets': [{'id': '1', 'text': 'APEX v2 is out.', 'created_at': 'Fri Dec 19 10:00:00 +0000 2026'}, {'id': '2', 'text': 'Hiring!', 'created_at': 1797700000}]},
-          'treg.linkedin.company.posts': {'posts': [{'commentary': 'Announcing our new enterprise evals product launch.', 'url': 'https://www.linkedin.com/feed/update/3', 'date': '2026-12-18'}]},
+          'treg.linkedin.company.posts': {'output': {'posts': [{'text': 'Announcing our new enterprise evals product launch.', 'url': 'https://www.linkedin.com/feed/update/3', 'datePublished': '2026-12-18T01:11:56.767Z', 'id': '7540947201108160514'}]}, '_treg': {'served_by': 'scrapecreators.v1-linkedin-company-posts', 'tried': [{'endpoint_id': 'crawl4ai.linkedin.company.posts', 'outcome': 'error'}]}},
         }.get(ep, {'error': 'unknown'})
         if ep == 'harvestapi.linkedin.search.jobs':
             q = dict(urllib.parse.parse_qsl(url.split('?', 1)[1])) if '?' in url else {}

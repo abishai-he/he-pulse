@@ -106,7 +106,7 @@ export function normItem(o) {
   const text = pick(o, ['text', 'full_text', 'fullText', 'content', 'commentary', 'postText', 'post_text', 'body', 'abstract', 'description', 'snippet', 'summary']);
   const title = pick(o, ['title', 'headline', 'name']);
   const url = pick(o, ['url', 'link', 'postUrl', 'post_url', 'permalink', 'share_url', 'linkedinUrl', 'tweet_url', 'tweetUrl', 'pdf', 'source_url']);
-  const date = dateOf(pick(o, ['published_at', 'publishedAt', 'publishedDate', 'published', 'date', 'created_at', 'createdAt', 'postedAt', 'posted_at', 'postedDate', 'time', 'timestamp', 'page_age', 'age', 'updated']));
+  const date = dateOf(pick(o, ['published_at', 'publishedAt', 'publishedDate', 'datePublished', 'date_published', 'published', 'date', 'created_at', 'createdAt', 'postedAt', 'posted_at', 'postedDate', 'time', 'timestamp', 'page_age', 'age', 'updated']));
   const pid = pick(o, ['id_str', 'rest_id', 'tweet_id', 'tweetId', 'id']);
   const author = pick(o, ['author.name', 'author.fullName', 'author', 'authors', 'user.name', 'source.name', 'source', 'publisher']);
   const t = typeof text === 'string' ? clean(decode(toText(text))).slice(0, 1200) : null;

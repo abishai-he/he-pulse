@@ -60,7 +60,7 @@ def route_out(route):
         req = urllib.request.Request(url, data=route.request.post_data_buffer if route.request.method != 'GET' else None, method=route.request.method, headers=h)
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
-                return route.fulfill(status=r.status, headers={k: v for k, v in r.headers.items() if k.lower().startswith('x-treg') or k.lower() == 'content-type'}, body=r.read())
+                return route.fulfill(status=r.status, headers={**{k: v for k, v in r.headers.items() if k.lower().startswith('x-treg') or k.lower() == 'content-type'}, 'access-control-allow-origin': '*', 'access-control-expose-headers': '*'}, body=r.read())
         except urllib.error.HTTPError as e: return route.fulfill(status=e.code, content_type='application/json', body=e.read())
     if url.startswith('https://api.apify.com/'):  # Apify: passed through with the token from .dev.vars
         req = urllib.request.Request(url, data=route.request.post_data_buffer if route.request.method != 'GET' else None, method=route.request.method,
