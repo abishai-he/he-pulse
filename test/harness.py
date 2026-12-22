@@ -7,7 +7,7 @@
 
 Usage: python3 -I test/harness.py   (writes screenshots to test/out/)
 """
-import json, os, re, sqlite3, sys, urllib.request
+import json, os, re, sqlite3, sys, urllib.request, urllib.parse
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -97,6 +97,9 @@ def route_out(route):
         ep = url.split('/call/')[1].split('?')[0]
         T = CALLS.setdefault('treg', []); T.append((ep, route.request.headers.get('x-treg-token'), route.request.post_data))
         R = {
+          'harvestapi.linkedin.company.profile': {'element': {'id': '96009457', 'universalName': 'mercor-ai', 'name': 'Mercor'}, 'status': 200, 'cost': 0.001},
+          'harvestapi.linkedin.search.jobs': None,
+          'harvestapi.linkedin.job.get': None,
           'treg.web.search.news': {'results': [
               {'title': 'Mercor raises $350M Series C at a $10B valuation', 'url': 'https://news.example/mercor-raise', 'description': 'The AI hiring startup raised a Series C.', 'page_age': '2026-12-15T09:00:00Z'},
               {'title': 'Mercor signs data deal with OpenAI', 'url': 'https://news.example/mercor-openai', 'description': 'Mercor will supply expert data to OpenAI.', 'page_age': '2026-12-10T09:00:00Z'},
@@ -107,6 +110,19 @@ def route_out(route):
           'treg.x.user.posts': {'tweets': [{'id': '1', 'text': 'APEX v2 is out.', 'created_at': 'Fri Dec 19 10:00:00 +0000 2026'}, {'id': '2', 'text': 'Hiring!', 'created_at': 1797700000}]},
           'treg.linkedin.company.posts': {'posts': [{'commentary': 'Announcing our new enterprise evals product launch.', 'url': 'https://www.linkedin.com/feed/update/3', 'date': '2026-12-18'}]},
         }.get(ep, {'error': 'unknown'})
+        if ep == 'harvestapi.linkedin.search.jobs':
+            q = dict(urllib.parse.parse_qsl(url.split('?', 1)[1])) if '?' in url else {}
+            CALLS.setdefault('li_pages', []).append(q)
+            jobs = [('4400000001', 'Mathematics Expert - AI Training', 'mercor-ai', '2026-12-21T10:00:00.000Z'), ('4400000002', 'Software Engineer (Contract) - Code Review', 'mercor-ai', '2026-12-20T10:00:00.000Z'),
+                    ('4400000003', 'Medical Doctor - AI Evaluator', 'mercor-ai', '2026-12-15T10:00:00.000Z'), ('4400000004', 'Fire Safety Engineer', 'mercorsa', '2026-12-14T10:00:00.000Z')]
+            if CALLS.get('li_drop'): jobs = [j for j in jobs if j[0] != '4400000003']
+            els = [{'id': i, 'title': t, 'postedDate': d, 'company': {'name': 'Mercor', 'universalName': u}, 'location': {'linkedinText': 'United States (Remote)'}, 'easyApply': True} for i, t, u, d in jobs]
+            pgn = int(q.get('page', '1')); per = 2
+            R = {'pagination': {'totalElements': len(els), 'totalPages': (len(els) + per - 1) // per, 'pageNumber': pgn, 'pageSize': per}, 'elements': els[(pgn - 1) * per: pgn * per], 'status': 200, 'cost': 0.001}
+        if ep == 'harvestapi.linkedin.job.get':
+            jid = dict(urllib.parse.parse_qsl(url.split('?', 1)[1])).get('jobId')
+            CALLS.setdefault('li_gets', []).append(jid)
+            R = {'element': {'id': jid, 'descriptionText': f'Mercor is hiring for job {jid}. 5+ years of experience. PhD preferred. Remote, United States. $90-$150 per hour.', 'employmentType': 'contract', 'workplaceType': 'remote', 'salary': {'text': '$90/hr - $150/hr'}, 'location': {'linkedinText': 'United States (Remote)'}}, 'status': 200, 'cost': 0.001}
         return route.fulfill(status=200 if ep in str(R) or 'error' not in R else 404, content_type='application/json', body=json.dumps(R))
     if url.startswith('https://example-ai.test/'):
         v = CALLS.get('site_version', 1)
@@ -381,7 +397,7 @@ def main():
         # ---- Mercor's LinkedIn job posts through Apify: run started, checked back, collected; other companies dropped
         pg.goto(ORIGIN + '/#sources'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#f-src')
         pg.select_option('#f-src select[name=competitor_id]', '__new'); pg.fill('#f-src input[name=new_name]', 'Mercor')
-        pg.fill('#f-src input[name=url]', 'https://www.linkedin.com/company/mercor-ai')
+        pg.fill('#f-src input[name=url]', 'https://www.linkedin.com/company/mercor-ai?via=apify')
         pg.click('#f-src button')
         pg.wait_for_function("() => document.body.innerText.includes('LinkedIn search running')", timeout=20000)
         try: pg.wait_for_function("() => document.querySelector('#toast').innerText.includes('LinkedIn postings found')", timeout=60000); okli = True
@@ -399,6 +415,26 @@ def main():
               and sql("SELECT COUNT(*) AS n FROM meta WHERE k LIKE 'run:%'", [], 'all')['results'][0]['n'] == 0, json.dumps(A['runs'][1:]))
         mid3 = sql("SELECT id FROM competitors WHERE name='Mercor'", [], 'all')['results'][0]['id']
         pg.evaluate(f"""async () => {{ await fetch('/api/competitors/{mid3}', {{ method: 'DELETE' }}); }}""")
+
+        # ---- Mercor's LinkedIn jobs through treg: company id, the whole list paged, descriptions fetched per job, closed jobs marked
+        pg.goto(ORIGIN + '/#sources'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#f-src')
+        pg.select_option('#f-src select[name=competitor_id]', '__new'); pg.fill('#f-src input[name=new_name]', 'Mercor')
+        pg.fill('#f-src input[name=url]', 'https://www.linkedin.com/company/mercor-ai')
+        pg.click('#f-src button')
+        try: pg.wait_for_function("() => document.querySelector('#toast').innerText.includes('All postings read')", timeout=60000); okt = True
+        except Exception: okt = False
+        tj = sql("SELECT j.ext, j.title, j.status, j.url, j.content FROM jobs j JOIN sources s ON s.id = j.source_id WHERE s.config LIKE '%\"slug\":\"mercor-ai\"%' ORDER BY j.ext", [], 'all')['results']
+        pages = CALLS.get('li_pages', [])
+        check('LinkedIn through treg: company id looked up, all pages read by company id (newest first), MERCOR S.A. dropped',
+              okt and [j['ext'] for j in tj] == ['4400000001', '4400000002', '4400000003'] and len(pages) == 2 and all(p.get('companyId') == '96009457' and p.get('sortBy') == 'date' for p in pages), json.dumps(pages))
+        check('Each job\'s description is fetched once through treg, then read by the model', sorted(CALLS.get('li_gets', [])) == ['4400000001', '4400000002', '4400000003'] and all(j['status'] == 'analysed' and 'Mercor is hiring' in (j['content'] or '') for j in tj), json.dumps([(j['ext'], j['status']) for j in tj]))
+        tsrc = sql("SELECT id FROM sources WHERE config LIKE '%\"slug\":\"mercor-ai\"%'", [], 'all')['results'][0]['id']
+        CALLS['li_drop'] = True; gets_before = len(CALLS['li_gets'])
+        pg.evaluate(f"""async () => fetch('/api/sources/{tsrc}/refresh', {{ method: 'POST' }})""")
+        cl = sql("SELECT ext FROM jobs WHERE source_id = ? AND closed_at IS NOT NULL", [tsrc], 'all')['results']
+        check('Weekly re-read through treg marks a job LinkedIn no longer lists, and fetches nothing again', [c['ext'] for c in cl] == ['4400000003'] and len(CALLS['li_gets']) == gets_before, json.dumps(cl))
+        mid4 = sql("SELECT id FROM competitors WHERE name='Mercor'", [], 'all')['results'][0]['id']
+        pg.evaluate(f"""async () => {{ await fetch('/api/competitors/{mid4}', {{ method: 'DELETE' }}); }}""")
 
         # ---- Signals: separate from jobs; default watches; treg.to sources; website changes; sorting; no duplicates
         dw = sql("SELECT kind, target FROM signal_watches WHERE competitor_id = 'spacexsi' ORDER BY kind", [], 'all')['results']

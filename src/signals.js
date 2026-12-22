@@ -15,6 +15,7 @@
 
 import { chatJSON } from './analyse.js';
 import { toText, clean, decode } from './boards.js';
+import { treg as tregCall } from './treg.js';
 
 export const TYPES = ['Website & launches', 'Funding', 'Papers & benchmarks', 'Events', 'Lab partnerships', 'Key people posts', 'Other'];
 export const KINDS = {
@@ -73,20 +74,10 @@ export function defaultWatches(company) {
   return out;
 }
 
-// ---- treg.to
-const TREG = 'https://treg.to/call/';
-async function treg(env, endpoint, { body = null, query = null } = {}) {
-  if (!env.TREG_TOKEN) throw new SignalError('TREG_TOKEN is not set on the Worker, so signals can\'t be read.', 503);
-  const qs = query ? `?${new URLSearchParams(query)}` : '';
-  const res = await fetch(`${TREG}${endpoint}${qs}`, {
-    method: body ? 'POST' : 'GET',
-    headers: { 'x-treg-token': env.TREG_TOKEN, 'content-type': 'application/json', 'x-treg-route-max-cost': '0.05' },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  let j = null; try { j = JSON.parse(text); } catch {}
-  if (!res.ok) throw new SignalError(`treg ${res.status}: ${j?.error?.message || j?.error || j?.detail || j?.message || text.slice(0, 160) || res.statusText}`.slice(0, 300), 502);
-  return { body: j ?? text, cost: Number(res.headers.get('x-treg-cost') || res.headers.get('x-treg-charge')) || null };
+// ---- treg.to (shared helper in treg.js); its errors become SignalErrors for the watch's status line
+async function treg(env, endpoint, opts) {
+  try { return await tregCall(env, endpoint, opts); }
+  catch (e) { throw new SignalError(e.status === 503 ? 'TREG_TOKEN is not set on the Worker, so signals can\'t be read.' : e.message, e.status || 502); }
 }
 
 // Providers answer in their own shapes. Find the list of items (the largest array of objects) and read each item's

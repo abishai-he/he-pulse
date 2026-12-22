@@ -1,3 +1,4 @@
+import { treg } from './treg.js';
 // Job boards HE Pulse can read, all through public, documented job-board APIs (no scraping of rendered pages):
 //   Greenhouse  https://boards-api.greenhouse.io/v1/boards/<board>/jobs
 //   Ashby       https://api.ashbyhq.com/posting-api/job-board/<org>
@@ -6,6 +7,8 @@
 // from Exa's search index (EXA_API_KEY): Exa returns the listing pages it has already stored; Mercor's site isn't contacted.
 // LinkedIn job posts (for companies such as Mercor that advertise expert roles there) come from Apify's HarvestAPI actor
 // "Advanced LinkedIn Job Scraper (No Cookies)" (harvestapi~linkedin-job-search, APIFY_TOKEN): no LinkedIn login or cookies.
+// With TREG_TOKEN set, LinkedIn company pages are read through treg.to instead (HarvestAPI's job search and job details):
+// the company's whole job list, paged, so postings that disappear are marked "No longer listed". ?via=apify forces Apify.
 // SpaceX's careers page (spacex.com/careers/jobs) lists jobs from its two Greenhouse boards, "spacex" and "spacexglobal";
 // its filters (programs=, disciplines=) map onto the Greenhouse "Program" and "Discipline" fields.
 
@@ -57,7 +60,8 @@ export function parseSource(raw) {
     if (seg[0] === 'company' && seg[1] && /^[\w%.-]{1,100}$/.test(seg[1])) {
       const slug = decodeURIComponent(seg[1]).toLowerCase();
       return {
-        kind: 'linkedin', company: `https://www.linkedin.com/company/${slug}`, slug, label: `LinkedIn jobs · ${slug} (via Apify)`, noClose: true,
+        kind: 'linkedin', company: `https://www.linkedin.com/company/${slug}`, slug, label: `LinkedIn jobs · ${slug}`, noClose: true,
+        via: u.searchParams.get('via') === 'apify' ? 'apify' : 'auto',
         queries: vals(u.searchParams.get('q')).length ? vals(u.searchParams.get('q')) : LI_QUERIES,
         locations: vals(u.searchParams.get('locations')).length ? vals(u.searchParams.get('locations')) : LI_LOCATIONS,
       };
@@ -148,7 +152,10 @@ const iso = (v) => { const t = Date.parse(v); return Number.isFinite(t) ? new Da
 export async function listJobs(src, env = {}) {
   const out = [];
   if (src.kind === 'exa') return listExa(src, env);
-  if (src.kind === 'linkedin') throw new BoardError('LinkedIn sources are read through runs (linkedinStart / linkedinCollect).', 500);
+  if (src.kind === 'linkedin') {
+    if (useTreg(src, env)) return listLinkedInTreg(src, env);
+    throw new BoardError('LinkedIn sources on Apify are read through runs (linkedinStart / linkedinCollect).', 500);
+  }
   if (src.kind === 'greenhouse') {
     for (const b of src.boards) {
       let text;
@@ -284,8 +291,57 @@ export function mapLinkedIn(src, items) {
   return { list: [...byId.values()], dropped };
 }
 
+// ---- LinkedIn jobs through treg (HarvestAPI): company id once, then the company's whole list, 25 a page, newest first.
+export const useTreg = (src, env) => src.kind === 'linkedin' && src.via !== 'apify' && !!env.TREG_TOKEN;
+const LI_PAGES = 40; // up to 1,000 jobs a check
+async function linkedinCompanyId(src, env) {
+  const db = env.DB, key = `liid:${src.slug}`;
+  const got = db ? await db.prepare('SELECT v FROM meta WHERE k = ?1').bind(key).first() : null;
+  if (got?.v) return got.v;
+  const r = await treg(env, 'harvestapi.linkedin.company.profile', { query: { universalName: src.slug } });
+  const id = r.body?.element?.id ?? r.body?.id;
+  if (!id) throw new BoardError(`LinkedIn has no company page "${src.slug}".`, 404);
+  if (db) await db.prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?1, ?2)').bind(key, String(id)).run();
+  return String(id);
+}
+export async function listLinkedInTreg(src, env) {
+  const companyId = await linkedinCompanyId(src, env);
+  const byId = new Map();
+  let cost = 0, total = null;
+  for (let page = 1; page <= LI_PAGES; page++) {
+    const r = await treg(env, 'harvestapi.linkedin.search.jobs', { query: { companyId, sortBy: 'date', page: String(page) } });
+    cost += r.cost || 0;
+    const els = Array.isArray(r.body?.elements) ? r.body.elements : [];
+    total = r.body?.pagination?.totalElements ?? total;
+    for (const j of els) {
+      const uni = String(j?.company?.universalName || '').toLowerCase();
+      if (!j?.id || (uni && uni !== src.slug)) continue;
+      const id = String(j.id);
+      if (!byId.has(id)) byId.set(id, {
+        ext: id, title: String(j.title || '').trim(), url: `https://www.linkedin.com/jobs/view/${id}`,
+        location: j.location?.linkedinText || null, posted_at: iso(j.postedDate), updated: iso(j.postedDate),
+        meta: { Source: 'LinkedIn (treg)', Company: j.company?.name || null, 'Easy Apply': j.easyApply ?? null },
+      });
+    }
+    const pages = r.body?.pagination?.totalPages;
+    if (!els.length || (pages && page >= pages)) break;
+  }
+  const out = [...byId.values()];
+  out.cost = cost; out.total = total;
+  return out;
+}
+async function linkedinJobTreg(env, id) {
+  const r = await treg(env, 'harvestapi.linkedin.job.get', { query: { jobId: id } });
+  const j = r.body?.element || {};
+  if (!j.descriptionText && !j.descriptionHtml) throw new BoardError('LinkedIn returned no description for this job.', 502);
+  const sal = j.salary?.text || null, loc = j.location?.linkedinText || null;
+  return clean([j.descriptionText || toText(j.descriptionHtml), j.employmentType && `Employment type: ${j.employmentType}`, j.workplaceType && `Workplace: ${j.workplaceType}`,
+    sal && `Salary: ${sal}`, loc && `Location: ${loc}`].filter(Boolean).join('\n\n'));
+}
+
 // One posting's description (Greenhouse only; Ashby and Lever include it in the listing).
-export async function fetchJob(src, ext) {
+export async function fetchJob(src, ext, env = {}) {
+  if (useTreg(src, env)) return linkedinJobTreg(env, ext);
   if (src.kind !== 'greenhouse') return null;
   const [b, id] = String(ext).split(':');
   const j = await getJSON(`${GH}/${encodeURIComponent(b)}/jobs/${encodeURIComponent(id)}`);

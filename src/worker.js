@@ -3,7 +3,7 @@
 // Settings (Cloudflare dashboard): APP_PASSWORD (sign-in), OPENROUTER_API_KEY (reading postings), EXA_API_KEY (Mercor via Exa), APIFY_TOKEN (LinkedIn job posts), TREG_TOKEN (signals). D1 binding DB.
 
 import { gate } from './auth.js';
-import { parseSource, listJobs, fetchJob, BoardError, linkedinStart, linkedinCollect } from './boards.js';
+import { parseSource, listJobs, fetchJob, BoardError, linkedinStart, linkedinCollect, useTreg } from './boards.js';
 import { analyseJob, MODEL, DOMAINS } from './analyse.js';
 import { ensure, loadState, getSource, saveListing, sourceFailed, hash, addDefaultWatches } from './db.js';
 import { checkWatch, checkWatchNow, KINDS, SignalError } from './signals.js';
@@ -22,7 +22,7 @@ const clip = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 const RUN_KEY = (id) => `run:${id}`;
 async function refreshSource(env, src) {
   try {
-    if (src.config.kind === 'linkedin') {
+    if (src.config.kind === 'linkedin' && !useTreg(src.config, env)) {
       const db = env.DB, row = await db.prepare('SELECT v FROM meta WHERE k = ?1').bind(RUN_KEY(src.id)).first();
       if (!row) {
         const run = await linkedinStart(src.config, env, !src.last_checked_at);
@@ -38,7 +38,8 @@ async function refreshSource(env, src) {
       return { ...(await saveListing(env, src, got.list)), dropped: got.dropped, cost: got.cost };
     }
     const list = await listJobs(src.config, env);
-    return await saveListing(env, src, list);
+    const saved = await saveListing(env, { ...src, config: useTreg(src.config, env) ? { ...src.config, noClose: false } : src.config }, list);
+    return { ...saved, ...(list.cost != null ? { cost: list.cost } : {}), ...(list.total != null ? { total: list.total } : {}) };
   } catch (e) {
     await sourceFailed(env, src.id, e?.message || e);
     throw e;
@@ -61,7 +62,8 @@ async function processPending(env, sourceId = null, limit = BATCH) {
       const src = srcs.get(r.source_id);
       if (!src) { await db.prepare('DELETE FROM jobs WHERE id = ?1').bind(r.id).run(); continue; }
       let content = r.content, h = r.content_hash;
-      const fresh = await fetchJob(src.config, r.ext); // Greenhouse: the description is fetched per posting
+      // Greenhouse and LinkedIn-through-treg descriptions are fetched per posting; LinkedIn-through-Apify ones came with the listing
+      const fresh = src.config.kind === 'linkedin' && r.content ? null : await fetchJob(src.config, r.ext, env);
       if (fresh !== null) {
         const nh = await hash(fresh);
         if (nh === h && r.fields) { // same description as last time: keep the fields
