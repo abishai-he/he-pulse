@@ -7,7 +7,7 @@
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
   // Storage: D1 database "he-pulse" (ID given by the user on 22 Dec 2026; not secret). Tables are created on first use (src/db.js).
   // Bindings added only in the dashboard are removed on the next deploy, so the binding lives here.
-  "d1_databases": [{ "binding": "DB", "database_name": "he-pulse", "database_id": "d289f8c2-53bc-4694-8db8-3d523071a7e3" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "he-pulse", "database_id": "32ec64e7-dcc0-4e30-97fc-17982c12d6c3" }],
   // Hourly: refresh sources whose 7 days are up, then read new postings.
   "triggers": { "crons": ["7 * * * *"] },
   "observability": { "enabled": true },
