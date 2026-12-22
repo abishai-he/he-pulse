@@ -163,3 +163,9 @@ The project spec is `spec.md`, which has its own change log. This file covers th
 - The user asked for the repo link and pointed to the GitHub key used for earlier projects (the `abishai-he` account, token saved on this Mac).
 - No he-pulse repo existed on `abxshai` or `abishai-he`, so a private repo `abishai-he/he-pulse` was created and the first commit pushed.
 - **Next:** in Cloudflare, import this repo as a Worker, add the D1 database ID to `wrangler.jsonc`, and set the three settings (see `README.md`).
+
+## 9. Repo made public (22 Dec 2026, 15:26 IST)
+
+- The user asked for the repo to be public, because Cloudflare couldn't see it while it was private.
+- Checked first: no keys or passwords are tracked. Tracked files do show the GitHub account name, local folder paths and Lead-IQ's live address (in this log; Lead-IQ stays behind its password).
+- Made public.

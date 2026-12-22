@@ -2,7 +2,7 @@
 
 Started 21 December 2026. HE Pulse tracks competitors' hiring of AI data trainers and tutors. You give it a job-board link for a competitor. It reads every posting, breaks each one down by domain, skills, experience, education, location and specific requirements, lists the postings newest first, and reads the board again every 7 days. It's built like Lead-IQ's Monitor, and Lead-IQ's Accounts become Competitors.
 
-Folder: `/Users/abishai/he-pulse/`. Repo: `https://github.com/abishai-he/he-pulse` (private). Not deployed yet.
+Folder: `/Users/abishai/he-pulse/`. Repo: `https://github.com/abishai-he/he-pulse` (public). Not deployed yet.
 
 ## Change log
 
@@ -18,6 +18,7 @@ Times are India Standard Time (IST).
 | 6 | 21 Dec 2026, 22:38 IST | Plan: the user deploys HE Pulse on Cloudflare and tests it; the other competitors are backfilled after that. | 8 | Spec only |
 | 7 | 21 Dec 2026, 22:41 IST | Decided: the $5 Workers Paid plan (avoids the free plan's 10 ms CPU limit on SpaceX's 3.4 MB job list). The user creates the GitHub repo and makes the first commit. | 6, 8 | Spec only |
 | 8 | 22 Dec 2026, 15:25 IST | Repo created: private `https://github.com/abishai-he/he-pulse` (branch `main`), on the `abishai-he` account like Lead-IQ, with the first commit pushed. `.local/`, `.dev.vars` and `test/out/` are left out. | 6, 8 | Repo (new) |
+| 9 | 22 Dec 2026, 15:26 IST | Repo made public at the user's request, because Cloudflare couldn't see the private repo. Checked first: no keys or passwords in it. | 6 | Repo settings |
 
 ---
 
