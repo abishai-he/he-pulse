@@ -51,6 +51,8 @@ export function ensure(env, parseSource) {
         db.prepare("INSERT INTO meta (k, v) VALUES ('seeded', ?1)").bind(String(now)),
       ]);
     }
+    // Columns added after the first release (ALTER fails harmlessly once the column exists)
+    for (const q of ['ALTER TABLE competitors ADD COLUMN logo TEXT', 'ALTER TABLE competitors ADD COLUMN logo_checked_at INTEGER']) { try { await db.prepare(q).run(); } catch {} }
     await addDefaultWatches(env);
   })().catch((e) => { ready = null; throw e; }));
 }

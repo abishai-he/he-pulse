@@ -81,6 +81,12 @@ def fake_model(body):
              'spec_line': title}
     return {'choices': [{'message': {'content': json.dumps(f)}}], 'model': 'openai/gpt-oss-120b', 'usage': {'prompt_tokens': 2000}}
 
+def png(w):
+    import struct, zlib
+    raw = b''.join(b'\x00' + b'\x22\x96\xbe\xff' * w for _ in range(w))
+    chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, w, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+
 def fetch_live(url):
     if url not in CACHE:
         req = urllib.request.Request(url, headers={'User-Agent': 'HE-Pulse test harness', 'Accept': 'application/json'})
@@ -124,6 +130,17 @@ def route_out(route):
             CALLS.setdefault('li_gets', []).append(jid)
             R = {'element': {'id': jid, 'descriptionText': f'Mercor is hiring for job {jid}. 5+ years of experience. PhD preferred. Remote, United States. $90-$150 per hour.', 'employmentType': 'contract', 'workplaceType': 'remote', 'salary': {'text': '$90/hr - $150/hr'}, 'location': {'linkedinText': 'United States (Remote)'}}, 'status': 200, 'cost': 0.001}
         return route.fulfill(status=200 if ep in str(R) or 'error' not in R else 404, content_type='application/json', body=json.dumps(R))
+    if url.startswith('https://www.google.com/s2/favicons'):
+        CALLS.setdefault('google_logo', []).append(url)
+        return route.fulfill(status=200, content_type='image/png', body=png(128 if 'blocked-logo.test' in url else 16))
+    if url.startswith('https://logo-site.test/'):
+        path = url[len('https://logo-site.test'):]
+        if path in ('/', ''): return route.fulfill(status=200, content_type='text/html', body='<html><head><link rel="icon" href="/favicon-32.png" sizes="32x32"><link rel="apple-touch-icon" href="/icons/touch.png"></head></html>')
+        if path == '/icons/touch.png': return route.fulfill(status=200, content_type='image/png', body=png(180))
+        if path == '/favicon-32.png': return route.fulfill(status=200, content_type='image/png', body=png(32))
+        return route.fulfill(status=404, body='')
+    if url.startswith('https://blocked-logo.test/'):
+        return route.fulfill(status=403, content_type='text/html', body='<html>Attention Required</html>')
     if url.startswith('https://example-ai.test/'):
         v = CALLS.get('site_version', 1)
         lines = ['Our pricing for AI training data, updated weekly by the team.', 'Starter plan for research labs with expert reviewers included.']
@@ -240,7 +257,7 @@ def main():
         pg.expose_function('__sql', sql)
         errors = []
         pg.on('pageerror', lambda e: errors.append(str(e)))
-        pg.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        pg.on('console', lambda m: m.type == 'error' and not m.text.startswith('Failed to load resource') and errors.append(m.text))  # simulated sites answer 403/404 on purpose
         pg.goto(ORIGIN + '/#competitors')
         pg.wait_for_function('window.__booted === true', timeout=30000)
 
@@ -487,6 +504,21 @@ def main():
         check('Removing a watch removes its signals', sql("SELECT COUNT(*) AS n FROM signals WHERE watch_id = ?", [wid], 'all')['results'][0]['n'] == 0)
         pg.evaluate(f"""async () => fetch('/api/competitors/{mer}', {{ method: 'DELETE' }})""")
         check('Deleting a company removes its watches and signals', sql("SELECT (SELECT COUNT(*) FROM signals WHERE competitor_id = ?) + (SELECT COUNT(*) FROM signal_watches WHERE competitor_id = ?) AS n", [mer, mer], 'all')['results'][0]['n'] == 0)
+
+        # ---- Logos: from the site's own icons (largest wins), Google's favicon service for sites that refuse, letter otherwise
+        mk = lambda n, w: pg.evaluate("async ([n, w]) => (await (await fetch('/api/competitors', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: n, website: w }) })).json()).competitor", [n, w])
+        a1, a2, a3 = mk('Logo Site', 'logo-site.test'), mk('Blocked Logo', 'https://blocked-logo.test'), mk('No Logo Co', 'https://nologo.test')
+        size = lambda d: int.from_bytes(__import__('base64').b64decode(d.split(',', 1)[1])[16:20], 'big') if d else None
+        check('A new company gets its logo from its own site: the 180 px touch icon beats the 32 px icon and Google\'s 16 px',
+              a1.get('logo', '').startswith('data:image/png;base64,') and size(a1['logo']) == 180, str(size(a1.get('logo'))))
+        check('A site that refuses automated requests gets Google\'s 128 px icon', a2.get('logo', '').startswith('data:image/png') and size(a2['logo']) == 128, str(size(a2.get('logo'))))
+        check('No usable logo: none stored (the letter tile stays), and it is not retried on every load',
+              not a3.get('logo') and sql("SELECT logo_checked_at FROM competitors WHERE id = ?", [a3['id']], 'all')['results'][0]['logo_checked_at'], str(a3.get('logo'))[:40])
+        pg.evaluate('load()'); pg.wait_for_timeout(300)
+        pg.goto(ORIGIN + '/#competitors'); pg.wait_for_selector('.ck')
+        imgs = pg.eval_on_selector_all('#side-c .tile', 'els => els.map(e => e.querySelector("img") ? "img" : e.textContent)')
+        check('Tiles show stored logos, or the first letter', 'img' in imgs and 'N' in imgs, str(imgs))
+        for c in (a1, a2, a3): pg.evaluate(f"""async () => fetch('/api/competitors/{c['id']}', {{ method: 'DELETE' }})""")
 
         # ---- Postings page and narrow layout
         pg.goto(ORIGIN + '/#postings'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('.po')

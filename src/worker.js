@@ -7,6 +7,7 @@ import { parseSource, listJobs, fetchJob, BoardError, linkedinStart, linkedinCol
 import { analyseJob, MODEL, DOMAINS } from './analyse.js';
 import { ensure, loadState, getSource, saveListing, sourceFailed, hash, addDefaultWatches } from './db.js';
 import { checkWatch, checkWatchNow, KINDS, SignalError } from './signals.js';
+import { fetchLogo } from './logo.js';
 
 const BATCH = 10; // postings read per request: each is up to 2 outgoing calls (description + model), inside the free plan's 50
 const DUE_PER_RUN = 2; // sources refreshed per scheduled run
@@ -89,6 +90,13 @@ async function processPending(env, sourceId = null, limit = BATCH) {
   return { done, skipped, failed, pending: left?.n ?? 0 };
 }
 
+// Fetches a company's logo from its website and stores it (or records that none was found).
+async function saveLogo(env, id, website) {
+  const got = await fetchLogo(website);
+  await env.DB.prepare('UPDATE competitors SET logo = COALESCE(?2, logo), logo_checked_at = ?3 WHERE id = ?1').bind(id, got?.logo ?? null, Date.now()).run();
+  return got?.logo ?? null;
+}
+
 async function body(request) {
   try { return await request.json(); } catch { throw new BoardError('The body must be JSON.', 400); }
 }
@@ -117,7 +125,14 @@ async function api(request, env, url) {
     const c = { id: id('c'), name, website, created_at: Date.now() };
     await db.prepare('INSERT INTO competitors (id, name, website, created_at) VALUES (?1, ?2, ?3, ?4)').bind(c.id, c.name, c.website, c.created_at).run();
     await addDefaultWatches(env);
+    if (website) await saveLogo(env, c.id, website).then((l) => { c.logo = l; }).catch(() => {});
     return json({ competitor: c });
+  }
+  if ((r = p.match(/^\/api\/competitors\/([\w-]{1,60})\/logo$/)) && m === 'POST') {
+    const c = await db.prepare('SELECT * FROM competitors WHERE id = ?1').bind(r[1]).first();
+    if (!c) return json({ error: 'No such company.' }, 404);
+    if (!c.website) return json({ logo: null, error: 'This company has no website to take a logo from.' });
+    return json({ logo: await saveLogo(env, c.id, c.website) });
   }
   if ((r = p.match(/^\/api\/competitors\/([\w-]{1,60})$/)) && m === 'DELETE') {
     await db.batch([
