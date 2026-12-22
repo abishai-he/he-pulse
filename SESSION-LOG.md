@@ -182,3 +182,18 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - The user listed what to monitor besides jobs: websites and launches, funding, papers and benchmarks, events, lab partnerships, and key people's posts on X and LinkedIn.
   - treg.to's public catalog was checked. It has endpoints for each, priced per call.
   - Signals were built as a separate section (spec section 9). It needs `TREG_TOKEN` to run live. 49 tests pass.
+
+## 11. treg live, and the Mercor backfill (22 Dec 2026, up to 22 Dec 2026, 21:18 IST)
+
+- **treg key:** the user added it to `.dev.vars`. The placeholder line from my example was removed, so the real key is read.
+- **Mercor's LinkedIn jobs through treg:**
+  - A company filter alone returns nothing, so each country is searched.
+  - 122 current jobs: 61 US, 22 UK, 22 Canada and 20 India. About 93 are remote expert contracts, the rest staff roles.
+  - All 122 descriptions were pulled for the backfill, $0.128 in all.
+- **Signals through treg, checked live:**
+  - news: real, dated stories (security incident, Google and Anthropic pauses, the $750M raise);
+  - funding: 5 rounds;
+  - company LinkedIn posts: dates come in `datePublished`, now read;
+  - papers: APEX-Accounting and OWE-Bench.
+- **Costs:** treg's real charges come in `x-treg-cost-micro`. The company lookup was $0.004, not the $0.001 listed.
+- **Backfill:** `test/backfill_mercor.py` is ready. It runs against the Cloudflare D1 database once the user shares its details. Total treg spend so far is about $0.17 of the $1 credit.
