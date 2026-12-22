@@ -21,6 +21,7 @@ Times are India Standard Time (IST).
 | 9 | 22 Dec 2026, 15:26 IST | Repo made public at the user's request, because Cloudflare couldn't see the private repo. Checked first: no keys or passwords in it. | 6 | Repo settings |
 | 10 | 22 Dec 2026, 15:30 IST | First Cloudflare build failed: "binding DB of type d1 must have a valid `database_id`" (the ID was still a placeholder). Fix: the placeholder is removed so Wrangler binds or creates the D1 database `he-pulse` by name on deploy (automatic provisioning). | 6 | `wrangler.jsonc`, `README.md` |
 | 11 | 22 Dec 2026, 15:35 IST | Wording: "competitors" replaced by "AI training companies" across the page. Page title "AI training companies"; sidebar link "Companies"; sidebar list "Companies" with "+ Add company"; labels, filters, menus, search and messages say "company". Routes, API and database names are unchanged. Tests now count SpaceXSI's live postings instead of expecting 9: SpaceX added 4 tutor roles on 22 Dec (Irish in Ireland; Icelandic, Irish and Maltese in Canada), so 13 now. | 5, 7 | `public/index.html`, `src/worker.js`, `test/harness.py` |
+| 12 | 22 Dec 2026, 15:38 IST | Home chart now shows open tutor and trainer postings **by company** (one column per company, tallest first, each opening that company's page), replacing new postings by week there. Company pages keep the weekly chart. New colours: backgrounds are a white-to-very-light-grey gradient (page, chart panel, cards, tiles); cards, tiles, the chart panel, the stat boxes in company cards and the domain lines have `#2596be` edges; chart columns and domain bars use a `#2596be` gradient. The chart panel is now light instead of blue. | 5 | `public/index.html` |
 
 ---
 
@@ -103,10 +104,10 @@ Only public, documented job-board APIs are used. Rendered pages aren't scraped, 
 
 ## 5. The page
 
-Lead-IQ's look: a left sidebar, sky-blue, Geist Serif for headings, Geist for text, white only.
+Lead-IQ's layout (left sidebar, Geist Serif headings, Geist text). Since 22 Dec 2026: white-to-very-light-grey gradient backgrounds and `#2596be` edges on cards and their parts.
 
 - **AI training companies** (`#competitors`; sidebar link "Companies"; until 22 Dec 2026 called Competitors):
-  - A blue panel with new postings by week (last 12 weeks), plus totals: competitors, open tutor postings, domains, countries.
+  - A chart panel of open tutor and trainer postings by company (one column each, tallest first; click to open), plus totals: companies, open tutor postings, domains, countries. *Until 22 Dec 2026 this showed new postings by week.*
   - Competitor cards: open postings, countries, newest posting, top domains, and a ⋯ menu with Delete.
   - A bar chart of open postings by domain across all competitors.
 - **Competitor page** (`#c/<id>`):

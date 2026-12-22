@@ -10,11 +10,11 @@
 /* HE Pulse: Lead-IQ's look (sidebar, sky-blue, Geist Serif and Geist), for AI training companies' hiring of AI tutors */
 @font-face{font-family:"Geist Serif";src:url(/fonts/geist-serif.woff2) format("woff2");font-weight:400;font-display:swap}
 @font-face{font-family:Geist;src:url(/fonts/geist.woff2) format("woff2");font-weight:100 900;font-display:swap}
-:root{color-scheme:light;--ink:#0d1626;--mut:#536079;--line:#dce6f3;--wash:#f3f7fd;--blue:#1766d2;--sky:#6bb3ff;--pale:#e7f1ff;--hot:#b3221a;--warm:#8a4f00;--ok:#17703a;--serif:"Geist Serif",Georgia,"Times New Roman",serif;--sh:0 1px 2px #0d16260d,0 10px 26px -16px #1766d24d}
+:root{color-scheme:light;--edge:#2596be;--ink:#0d1626;--mut:#536079;--line:#dce6f3;--wash:#f3f7fd;--blue:#1766d2;--sky:#6bb3ff;--pale:#e7f1ff;--hot:#b3221a;--warm:#8a4f00;--ok:#17703a;--serif:"Geist Serif",Georgia,"Times New Roman",serif;--sh:0 1px 2px #0d16260d,0 10px 26px -16px #1766d24d}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:76px}
 body{margin:0;background:#fff;color:var(--ink);font:15px/1.5 Geist,system-ui,sans-serif;display:grid;grid-template-columns:244px minmax(0,1fr);min-height:100vh}
-#wrap{background:radial-gradient(ellipse 70% 620px at 100% 100%,#6bb3ff2e,transparent 70%),#fff;container:m/inline-size}
+#wrap{background:linear-gradient(180deg,#ffffff 0%,#f6f7f9 100%) fixed;container:m/inline-size}
 h1,h2,h3,p{margin:0}
 h1{font:400 40px/1.08 var(--serif);letter-spacing:-.015em;text-wrap:balance}
 h2{font:400 25px/1.2 var(--serif);letter-spacing:-.01em}
@@ -62,7 +62,7 @@ input[type=text],input[type=url],input[type=search],select{min-height:42px;borde
 .find input[type=search]{padding-left:40px}
 input:focus,select:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px #1766d22e}
 .top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px 28px;flex-wrap:wrap;margin-bottom:22px}.top p{margin-top:8px;color:var(--mut);font-size:16px;max-width:64ch}
-.card{background:#fff;border:1px solid var(--line);border-radius:15px;box-shadow:var(--sh)}
+.card{background:linear-gradient(180deg,#ffffff,#fafbfc);border:1px solid var(--edge);border-radius:15px;box-shadow:var(--sh)}
 .chip{display:inline-flex;gap:6px;align-items:center;font-size:13px;padding:2px 10px;border-radius:99px;background:#eef3fa;color:#3b4a64;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .chip b{font-weight:600;color:var(--blue);font-variant-numeric:tabular-nums}
 .chip.d{background:var(--pale);color:#0f4fa8}.chip.x{background:#fde3e1;color:var(--hot)}.chip.w{background:#fff0d6;color:var(--warm)}.chip.g{background:#e3f4e8;color:var(--ok)}
@@ -71,39 +71,40 @@ input:focus,select:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 
 .note{font-size:13.5px;color:var(--mut)}
 .err{color:var(--hot);font-size:14px}
 /* hero */
-.hero{position:relative;overflow:hidden;border-radius:20px;color:#fff;background:radial-gradient(ellipse 60% 90% at 100% 110%,#6bb3ffb3,transparent 70%),linear-gradient(115deg,#0a3a94,#1766d2 62%,#2176e0);display:grid;gap:18px;padding:26px 32px 0}
-.hero .hk{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px;color:#e3efff}
+.hero{position:relative;overflow:hidden;border-radius:20px;color:var(--ink);background:linear-gradient(180deg,#ffffff 0%,#f4f5f7 100%);border:1px solid var(--edge);display:grid;gap:18px;padding:26px 32px 0}
+.hero .hk{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--mut)}
 .cols{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:clamp(3px,.7cqw,9px);height:150px}
-.col{display:flex;flex-direction:column;justify-content:flex-end;gap:4px;font-size:12.5px;text-align:center;color:#e3efff}
-.col>div{flex:1;display:flex;flex-direction:column;justify-content:flex-end}.col i{display:block;border-radius:4px;background:#fff;min-height:2px}.col i.z{background:#ffffff30}
-.col b{font-weight:500;font-size:12px;color:#fff}
-.hs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0 -32px;border-top:1px solid #ffffff38;background:#04235c40}
-.hs div{padding:14px 32px 16px}.hs div+div{border-left:1px solid #ffffff2e}.hs b{font:400 30px/1.1 var(--serif);margin-right:9px}.hs span{font-size:14px;color:#e3efff}
+.col{display:flex;flex-direction:column;justify-content:flex-end;gap:4px;font-size:12.5px;text-align:center;color:var(--mut);text-decoration:none;min-width:0}.col span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cols.co{justify-content:start;gap:18px}a.col:hover span{color:var(--ink)}a.col:hover i{filter:brightness(1.08)}
+.col>div{flex:1;display:flex;flex-direction:column;justify-content:flex-end}.col i{display:block;border-radius:5px 5px 2px 2px;background:linear-gradient(180deg,#2596be,#8fd0e6);min-height:2px}.col i.z{background:#e3e6ea}
+.col b{font-weight:600;font-size:12.5px;color:var(--ink)}
+.hs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0 -32px;border-top:1px solid var(--edge);background:#ffffffb3}
+.hs div{padding:14px 32px 16px}.hs div+div{border-left:1px solid #2596be55}.hs b{font:400 30px/1.1 var(--serif);margin-right:9px}.hs span{font-size:14px;color:var(--mut)}
 /* competitor cards */
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
 .ck{display:flex;flex-direction:column;gap:14px;padding:20px 22px;position:relative;transition:transform .15s,box-shadow .15s}
 .ck:hover{transform:translateY(-2px);box-shadow:0 2px 4px #0d162614,0 20px 38px -18px #1766d266}
 .ck .hd{display:flex;gap:14px;align-items:center}.ck h2 a{color:inherit;text-decoration:none}.ck h2 a::after{content:"";position:absolute;inset:0}
-.ck .nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.ck .nums div{background:var(--wash);border-radius:10px;padding:9px 12px}.ck .nums b{font:400 24px/1.1 var(--serif);display:block}.ck .nums span{font-size:13px;color:var(--mut)}
+.ck .nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.ck .nums div{background:linear-gradient(180deg,#ffffff,#f7f8fa);border:1px solid var(--edge);border-radius:10px;padding:9px 12px}.ck .nums b{font:400 24px/1.1 var(--serif);display:block}.ck .nums span{font-size:13px;color:var(--mut)}
 .menu{position:relative;z-index:2;margin-left:auto}.menu ul{position:absolute;right:0;top:40px;list-style:none;margin:0;padding:6px;background:#fff;border:1px solid var(--line);border-radius:11px;box-shadow:0 18px 44px -12px #0d162640;min-width:190px}
 .menu ul button{width:100%;text-align:left;border:0;background:none;padding:9px 12px;border-radius:8px;cursor:pointer;color:var(--hot)}.menu ul button:hover,.menu ul button:focus{background:#fdf0ef;outline:none}
 /* bars */
 .bars{display:grid;gap:7px}
 .bar{display:grid;grid-template-columns:minmax(120px,210px) minmax(0,1fr) 36px;gap:12px;align-items:center;font-size:14px}
-.bar .tr{height:12px;border-radius:99px;background:#eef3fa;overflow:hidden}.bar .tr i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#9fd0ff,#1766d2)}
+.bar .tr{height:12px;border-radius:99px;background:#eef0f3;overflow:hidden}.bar .tr i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#8fd0e6,#2596be)}
 .bar b{font-variant-numeric:tabular-nums;font-weight:500;text-align:right}
 .bar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* account page header */
 .ph{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:22px}
-.tiles a,.tiles div{display:block;background:#fff;border:1px solid var(--line);border-radius:13px;padding:13px 16px;color:inherit;text-decoration:none;box-shadow:var(--sh)}.tiles a:hover{border-color:var(--sky)}
+.tiles a,.tiles div{display:block;background:linear-gradient(180deg,#ffffff,#f8f9fa);border:1px solid var(--edge);border-radius:13px;padding:13px 16px;color:inherit;text-decoration:none;box-shadow:var(--sh)}.tiles a:hover{border-color:var(--sky)}
 .tiles b{font:400 30px/1.1 var(--serif);display:block}.tiles span{font-size:13.5px;color:var(--mut)}
 /* domains */
 .dom{padding:20px 22px;display:grid;gap:14px}
 .dom .dh{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}
 .dom dl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px 18px;margin:0}
 .dom dt{font-size:13.5px;color:var(--mut);padding-top:2px}.dom dd{margin:0;display:flex;flex-wrap:wrap;gap:6px}
-.lines{list-style:none;margin:0;padding:0;display:grid;gap:6px}.lines li{font-size:14px;padding:8px 12px;border-radius:9px;background:var(--wash)}.lines li small{color:var(--mut);margin-left:6px}
+.lines{list-style:none;margin:0;padding:0;display:grid;gap:6px}.lines li{font-size:14px;padding:8px 12px;border-radius:9px;background:linear-gradient(180deg,#ffffff,#f7f8fa);border:1px solid #2596be66}.lines li small{color:var(--mut);margin-left:6px}
 /* postings */
 .filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .filters label{display:inline-flex;gap:8px;align-items:center;font-size:14px;color:var(--mut)}
@@ -268,6 +269,16 @@ function hero(jobs, stats) {
     <div class="hs">${stats.map(([n, t]) => `<div><b>${n}</b><span>${t}</span></div>`).join('')}</div>
   </section>`;
 }
+// Home: open tutor postings for each company, tallest first. Each column opens that company's page.
+function heroCompanies(stats) {
+  const rows = S.competitors.map((c) => ({ c, n: jobsOf(c.id).filter(isData).length })).sort((a, b) => b.n - a.n || a.c.name.localeCompare(b.c.name));
+  const max = Math.max(1, ...rows.map((r) => r.n));
+  return `<section class="hero" aria-label="Open tutor postings by company">
+    <div class="hk"><span>Open tutor and trainer postings by company</span><span>Click a company to open it</span></div>
+    ${rows.length ? `<div class="cols co" style="grid-template-columns:repeat(${rows.length},minmax(48px,150px))">${rows.map((r) => `<a class="col" href="#c/${esc(r.c.id)}" title="${esc(r.c.name)}: ${r.n} open posting${r.n === 1 ? '' : 's'}"><div>${r.n ? `<b>${r.n}</b>` : '<b>0</b>'}<i class="${r.n ? '' : 'z'}" style="height:${r.n ? Math.max(4, (r.n / max) * 100) : 2}%"></i></div><span>${esc(r.c.name)}</span></a>`).join('')}</div>` : '<p class="mut" style="padding:40px 0">No companies yet. Use “Add company” in the left panel.</p>'}
+    <div class="hs">${stats.map(([n, t]) => `<div><b>${n}</b><span>${t}</span></div>`).join('')}</div>
+  </section>`;
+}
 function menu(id, label, action) {
   return `<div class="menu"><button class="btn ghost sm" aria-haspopup="true" aria-expanded="false" data-menu="${esc(id)}" aria-label="More for ${esc(label)}">⋯</button><ul hidden role="menu"><li><button role="menuitem" data-act="${action}" data-id="${esc(id)}">Delete company</button></li></ul></div>`;
 }
@@ -287,7 +298,7 @@ function pageCompetitors() {
   }).join('');
   const maxD = Math.max(1, ...doms.map((x) => x[1]));
   return `<div class="top"><div><h1>AI training companies</h1><p>The AI tutor and trainer roles AI training companies are hiring for, read from their job boards and checked every 7 days.</p></div></div>
-    ${hero(data, stats)}
+    ${heroCompanies(stats)}
     <section class="sec"><div class="top"><h2>Companies</h2></div>
       <div class="grid2">${cards || '<p class="card empty">No companies yet. Use “Add company” in the left panel.</p>'}</div>
     </section>
