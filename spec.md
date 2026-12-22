@@ -2,7 +2,7 @@
 
 Started 21 December 2026. HE Pulse tracks competitors' hiring of AI data trainers and tutors. You give it a job-board link for a competitor. It reads every posting, breaks each one down by domain, skills, experience, education, location and specific requirements, lists the postings newest first, and reads the board again every 7 days. It's built like Lead-IQ's Monitor, and Lead-IQ's Accounts become Competitors.
 
-Folder: `/Users/abishai/he-pulse/`. Not deployed yet.
+Folder: `/Users/abishai/he-pulse/`. Repo: `https://github.com/abishai-he/he-pulse` (private). Not deployed yet.
 
 ## Change log
 
@@ -17,6 +17,7 @@ Times are India Standard Time (IST).
 | 5 | 21 Dec 2026, 22:37 IST | Mercor added as a monitored source, read from Exa's search index (`EXA_API_KEY`). Adding `work.mercor.com/explore` (with or without `listingId`) runs 16 Exa searches by field, limited to work.mercor.com and to Exa's stored copies (`livecrawl: never`), so Mercor's site is never contacted. Each listing becomes a posting linked as `work.mercor.com/explore?listingId=…&page=1`. Re-read every 7 days like other sources; new listings are added and changed ones re-read. These postings are never marked "No longer listed" (a missing search result doesn't prove removal); "Last seen" shows instead. Undated listings are dated when first seen, and labelled. Not yet run live: needs an Exa key. 31 tests pass. | 2, 3, 8 | `src/boards.js`, `src/worker.js`, `src/db.js`, `public/index.html`, `test/harness.py`, `test/local.py` |
 | 6 | 21 Dec 2026, 22:38 IST | Plan: the user deploys HE Pulse on Cloudflare and tests it; the other competitors are backfilled after that. | 8 | Spec only |
 | 7 | 21 Dec 2026, 22:41 IST | Decided: the $5 Workers Paid plan (avoids the free plan's 10 ms CPU limit on SpaceX's 3.4 MB job list). The user creates the GitHub repo and makes the first commit. | 6, 8 | Spec only |
+| 8 | 22 Dec 2026, 15:25 IST | Repo created: private `https://github.com/abishai-he/he-pulse` (branch `main`), on the `abishai-he` account like Lead-IQ, with the first commit pushed. `.local/`, `.dev.vars` and `test/out/` are left out. | 6, 8 | Repo (new) |
 
 ---
 

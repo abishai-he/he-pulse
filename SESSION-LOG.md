@@ -148,7 +148,7 @@ The project spec is `spec.md`, which has its own change log. This file covers th
 
 ## 7. Where things stand (22:43 IST)
 
-- **Code:** `/Users/abishai/he-pulse`. It isn't a git repo yet; the user will create the repo and commit. `.gitignore` leaves out `.local/` and `.dev.vars`.
+- **Code:** `/Users/abishai/he-pulse`, pushed to the private repo **https://github.com/abishai-he/he-pulse** (branch `main`) on 22 Dec 2026, 15:25 IST, using the `abishai-he` account's saved token, as for Lead-IQ. `.gitignore` leaves out `.local/`, `.dev.vars` and `test/out/`.
 - **Local app:** running at http://localhost:8787 (background task started by Claude, stop when asked).
 - **Not yet tested live:** real model output, Exa coverage of Mercor, and the Worker on Cloudflare (Cron, CPU).
 - **Next:**
@@ -157,3 +157,9 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   3. Backfill the remaining competitors from the user's list. Boards without a public job-board API need the same Exa check as Mercor.
   4. Optionally, group the same role posted in several countries into one line.
 - **Memory saved:** `he-pulse-project` (folder, stack, scope, public job-board APIs only).
+
+## 8. Repo created (22 Dec 2026, 15:25 IST)
+
+- The user asked for the repo link and pointed to the GitHub key used for earlier projects (the `abishai-he` account, token saved on this Mac).
+- No he-pulse repo existed on `abxshai` or `abishai-he`, so a private repo `abishai-he/he-pulse` was created and the first commit pushed.
+- **Next:** in Cloudflare, import this repo as a Worker, add the D1 database ID to `wrangler.jsonc`, and set the three settings (see `README.md`).
