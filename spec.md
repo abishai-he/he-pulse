@@ -19,6 +19,7 @@ Times are India Standard Time (IST).
 | 7 | 21 Dec 2026, 22:41 IST | Decided: the $5 Workers Paid plan (avoids the free plan's 10 ms CPU limit on SpaceX's 3.4 MB job list). The user creates the GitHub repo and makes the first commit. | 6, 8 | Spec only |
 | 8 | 22 Dec 2026, 15:25 IST | Repo created: private `https://github.com/abishai-he/he-pulse` (branch `main`), on the `abishai-he` account like Lead-IQ, with the first commit pushed. `.local/`, `.dev.vars` and `test/out/` are left out. | 6, 8 | Repo (new) |
 | 9 | 22 Dec 2026, 15:26 IST | Repo made public at the user's request, because Cloudflare couldn't see the private repo. Checked first: no keys or passwords in it. | 6 | Repo settings |
+| 10 | 22 Dec 2026, 15:30 IST | First Cloudflare build failed: "binding DB of type d1 must have a valid `database_id`" (the ID was still a placeholder). Fix: the placeholder is removed so Wrangler binds or creates the D1 database `he-pulse` by name on deploy (automatic provisioning). | 6 | `wrangler.jsonc`, `README.md` |
 
 ---
 

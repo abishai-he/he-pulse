@@ -4,7 +4,7 @@ Competitor hiring intelligence: watches competitors' job boards, reads every AI 
 
 ## Set up on Cloudflare
 
-1. **Database:** in the Cloudflare dashboard, go to Storage & Databases → D1 and create a database called `he-pulse`. Paste its ID into `wrangler.jsonc` (`database_id`). Tables are created on first use.
+1. **Database:** nothing to do. On the first deploy, Wrangler binds the D1 database called `he-pulse`, or creates it if it doesn't exist (`wrangler.jsonc` gives only its name). Tables are created on first use.
 2. **Worker:** go to Workers & Pages → Create → Import a repository, and pick this repo. It deploys on every push.
 3. **Settings:** under Worker → Settings → Variables and Secrets, add:
    - `APP_PASSWORD`: the team's sign-in password (required; without it nothing is served).
