@@ -54,7 +54,7 @@ dialog form{display:grid;gap:16px;padding:24px}dialog label{display:grid;gap:6px
 .nav footer a{color:var(--mut)}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#9aa8bd;margin-right:7px;vertical-align:1px}.dot.on{background:#2a9d55}.dot.bad{background:var(--hot)}
 .tile{display:grid;place-items:center;flex:none;border-radius:26%;background:var(--blue);color:#fff;font:400 24px/1 var(--serif);width:46px;height:46px;overflow:hidden}
-.tile.has-logo{background:#fff;box-shadow:inset 0 0 0 1px #e3e6ea}.tile img{width:100%;height:100%;object-fit:contain;display:block;image-rendering:auto}
+.tile.has-logo{background:none;box-shadow:none;border-radius:0}.tile img{width:100%;height:100%;object-fit:contain;display:block;image-rendering:auto}
 .tile.s{width:24px;height:24px;font-size:13px}.tile.l{width:72px;height:72px;font-size:38px}
 /* top bar */
 .head{position:sticky;top:0;z-index:10;display:flex;gap:14px;align-items:center;min-height:64px;padding:10px clamp(16px,3cqw,40px);background:#fff;border-bottom:1px solid #cfe0f6}
@@ -229,10 +229,50 @@ function tally(items) { const m = new Map(); for (const x of items) if (x) m.set
 const chips = (t, cls = '', max = 40) => t.length ? t.slice(0, max).map(([k, n]) => `<span class="chip ${cls}">${esc(k)}${n > 1 ? ` <b>×${n}</b>` : ''}</span>`).join('') + (t.length > max ? `<span class="chip">+${t.length - max} more</span>` : '') : '<span class="mut sm">Not stated</span>';
 function tile(c, size = '') {
   const letter = esc((c?.name || '?')[0].toUpperCase());
-  // The logo stored with the company (fetched from its website); otherwise its first letter.
-  return c?.logo && /^data:image\//.test(c.logo)
-    ? `<span class="tile has-logo ${size}" aria-hidden="true"><img src="${esc(c.logo)}" alt=""></span>`
-    : `<span class="tile ${size}" aria-hidden="true">${letter}</span>`;
+  // The logo stored with the company (fetched from its website), without its background; otherwise its first letter.
+  if (!(c?.logo && /^data:image\//.test(c.logo))) return `<span class="tile ${size}" aria-hidden="true">${letter}</span>`;
+  const clean = S.logoClean?.[c.id];
+  if (clean === undefined) cleanLogo(c);
+  return `<span class="tile has-logo ${size}" aria-hidden="true"><img src="${esc(clean || c.logo)}" alt=""></span>`;
+}
+// Logos shouldn't carry a background. Many site icons are a mark on a solid square (SpaceX: white X on black): when all
+// four corners are the same solid colour, that colour is made transparent, and a light mark left behind is recoloured
+// to the page's ink so it stays visible on white. Done once per logo per page load.
+function cleanLogo(c) {
+  (S.logoClean ||= {})[c.id] = null;
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const N = 128, cv = document.createElement('canvas'); cv.width = cv.height = N;
+      const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, N, N);
+      const d = g.getImageData(0, 0, N, N), px = d.data, at = (x, y) => (y * N + x) * 4;
+      const corners = [[2, 2], [N - 3, 2], [2, N - 3], [N - 3, N - 3]].map(([x, y]) => px.slice(at(x, y), at(x, y) + 4));
+      const solid = corners.every((k) => k[3] > 230), bg = corners[0];
+      const near = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+      if (!solid || corners.some((k) => near(k, bg) > 40)) { S.logoClean[c.id] = ''; return; }
+      // Transparency follows each pixel's distance from the background colour, scaled to the logo's own contrast,
+      // so anti-aliased edges stay soft. A cut-out logo (see-through shape inside the square) keeps that shape as the mark.
+      let holes = 0, maxD = 1;
+      for (let i = 0; i < px.length; i += 4) { if (px[i + 3] < 60) holes++; else maxD = Math.max(maxD, near(px.subarray(i, i + 3), bg)); }
+      const cutout = holes > N * N * 0.04;
+      const bgLum = (0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2]) / 255;
+      let lum = 0, wsum = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        const a0 = px[i + 3], dist = near(px.subarray(i, i + 3), bg);
+        const keep = Math.round(a0 * Math.min(1, Math.max(0, (dist - 0.05 * maxD) / (0.6 * maxD))));
+        if (cutout) { px[i + 3] = Math.max(255 - a0, keep); px[i] = 13; px[i + 1] = 22; px[i + 2] = 38; continue; }
+        px[i + 3] = keep;
+        lum += keep * (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255; wsum += keep;
+      }
+      // A light mark (or any mark on a dark square) would vanish on the white page: draw it in ink instead
+      if (!cutout && wsum && (lum / wsum > 0.7 || bgLum < 0.25)) for (let i = 0; i < px.length; i += 4) { px[i] = 13; px[i + 1] = 22; px[i + 2] = 38; }
+      g.putImageData(d, 0, 0);
+      S.logoClean[c.id] = cv.toDataURL('image/png');
+      document.querySelectorAll(`img[src="${CSS.escape(c.logo)}"]`).forEach((el) => (el.src = S.logoClean[c.id]));
+    } catch { S.logoClean[c.id] = ''; }
+  };
+  img.onerror = () => { S.logoClean[c.id] = ''; };
+  img.src = c.logo;
 }
 const expLabel = (f) => { const e = f?.experience; if (!e || e.min_years == null) return null; return `${e.min_years}${e.max_years ? `–${e.max_years}` : '+'} yrs${e.area ? ` · ${e.area}` : ''}`; };
 const eduLabel = (f) => { const e = f?.education; if (!e || !e.level || e.level === 'None stated') return null; return `${e.level}${e.fields?.length ? ` (${e.fields.slice(0, 3).join(', ')})` : ''}${e.required === false ? ', preferred' : ''}`; };
