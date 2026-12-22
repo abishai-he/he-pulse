@@ -10,17 +10,18 @@ Competitor hiring intelligence: watches competitors' job boards, reads every AI 
    - `APP_PASSWORD`: the team's sign-in password (required; without it nothing is served).
    - `OPENROUTER_API_KEY`: used to read postings with `openai/gpt-oss-120b`. Without it, postings are listed but not broken down.
    - `EXA_API_KEY`: needed for Mercor, which is read from Exa's search index. Without it, a Mercor source shows an error.
+   - `APIFY_TOKEN`: needed for LinkedIn company pages (job posts through Apify's `harvestapi~linkedin-job-search`). Apify's free plan may stop HarvestAPI actors after 10 runs; Starter ($19 a month) lifts that.
 4. **Check:** sign in. The SpaceXSI tutors source is read straight away, and the sidebar should say "Saved to the database" and "Reading postings with a model".
 
 The hourly Cron Trigger is set in `wrangler.jsonc`. `keep_vars` keeps dashboard variables on deploy.
 
 ## Supported job boards
 
-SpaceX careers pages (their `programs=` and `disciplines=` filters), Greenhouse, Ashby and Lever, read through public job-board APIs; and Mercor (`work.mercor.com/explore`), read from Exa's search index.
+SpaceX careers pages (their `programs=` and `disciplines=` filters), Greenhouse, Ashby and Lever, read through public job-board APIs; LinkedIn company pages (their job posts, through Apify), such as `https://www.linkedin.com/company/mercor-ai`; and Mercor's explore page, read from Exa's search index.
 
 ## Running locally
 
-`python3 test/local.py` serves the app at http://localhost:8787 with a SQLite file standing in for D1. Put `OPENROUTER_API_KEY=` and `EXA_API_KEY=` lines in `.dev.vars` (not committed) to use the real model and Exa.
+`python3 test/local.py` serves the app at http://localhost:8787 with a SQLite file standing in for D1. Put `OPENROUTER_API_KEY=`, `EXA_API_KEY=` and `APIFY_TOKEN=` lines in `.dev.vars` (not committed) to use the real model and Exa.
 
 ## Tests
 

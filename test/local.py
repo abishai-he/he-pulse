@@ -33,7 +33,7 @@ def setting(name):
             if line.strip().startswith(name + '='):
                 v = line.split('=', 1)[1].strip().strip('"\'')
     return v
-KEY, EXA = setting('OPENROUTER_API_KEY'), setting('EXA_API_KEY')
+KEY, EXA, APIFY = setting('OPENROUTER_API_KEY'), setting('EXA_API_KEY'), setting('APIFY_TOKEN')
 
 def sql(q, params, mode):
     params = [None if p is None else (int(p) if isinstance(p, bool) else p) for p in (params or [])]
@@ -54,6 +54,12 @@ def route_out(route):
         out = H.fake_model(json.loads(route.request.post_data))
         out['model'] = 'local stand-in (no OpenRouter key)'
         return route.fulfill(status=200, content_type='application/json', body=json.dumps(out))
+    if url.startswith('https://api.apify.com/'):  # Apify: passed through with the token from .dev.vars
+        req = urllib.request.Request(url, data=route.request.post_data_buffer if route.request.method != 'GET' else None, method=route.request.method,
+                                     headers={'Authorization': f'Bearer {APIFY}', 'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r: return route.fulfill(status=r.status, content_type='application/json', body=r.read())
+        except urllib.error.HTTPError as e: return route.fulfill(status=e.code, content_type='application/json', body=e.read())
     if url.startswith('https://api.exa.ai/'):  # Exa: passed through with the key from .dev.vars (the Worker sends a placeholder)
         req = urllib.request.Request(url, data=route.request.post_data_buffer, method='POST', headers={'x-api-key': EXA, 'Content-Type': 'application/json'})
         try:
@@ -76,14 +82,14 @@ def route_out(route):
         return route.fulfill(status=200, content_type='text/html', body='<!DOCTYPE html><title>worker host</title>')
     return route.fulfill(status=204, body='')
 
-BOOT = """async ({ key, exa }) => {
+BOOT = """async ({ key, exa, apify }) => {
   const realFetch = window.fetch.bind(window);
   const mod = await import('/src/worker.js');
   const shim = (q) => ({ q, p: [], bind(...a) { return { ...this, p: a }; },
     async all() { return await window.__sql(this.q, this.p, 'all'); },
     async first() { return (await window.__sql(this.q, this.p, 'all')).results[0] ?? null; },
     async run() { return await window.__sql(this.q, this.p, 'run'); } });
-  const env = { APP_PASSWORD: 'local', OPENROUTER_API_KEY: key || 'local-stand-in', ...(exa ? { EXA_API_KEY: 'from-dev-vars' } : {}),
+  const env = { APP_PASSWORD: 'local', OPENROUTER_API_KEY: key || 'local-stand-in', ...(exa ? { EXA_API_KEY: 'from-dev-vars' } : {}), ...(apify ? { APIFY_TOKEN: 'from-dev-vars' } : {}),
     DB: { prepare: shim, async batch(list) { const out = []; for (const s of list) out.push(await s.all()); return out; } },
     ASSETS: { fetch: async (req) => { const u = new URL(req.url); const p = u.pathname === '/' ? '/index.html' : u.pathname; return realFetch('/public' + p); } } };
   const enc = new TextEncoder(), exp = Date.now() + 3650 * 864e5;
@@ -118,7 +124,7 @@ def main():
         pg = ctx.new_page()
         pg.expose_function('__sql', sql)
         pg.goto(ORIGIN + '/')
-        pg.evaluate(BOOT, {'key': KEY, 'exa': bool(EXA)})
+        pg.evaluate(BOOT, {'key': KEY, 'exa': bool(EXA), 'apify': bool(APIFY)})
 
         class Handler(BaseHTTPRequestHandler):
             def _go(self):
@@ -143,7 +149,7 @@ def main():
 
         srv = HTTPServer(('127.0.0.1', PORT), Handler)
         srv.timeout = 30
-        print(f'HE Pulse running at http://localhost:{PORT}  (model: {"OpenRouter, your key" if KEY else "local stand-in, no OpenRouter key"}; Exa: {"your key" if EXA else "no key"})', flush=True)
+        print(f'HE Pulse running at http://localhost:{PORT}  (model: {"OpenRouter, your key" if KEY else "local stand-in, no OpenRouter key"}; Exa: {"your key" if EXA else "no key"}; Apify: {"your token" if APIFY else "no token"})', flush=True)
         last_cron = time.time()
         while True:
             srv.handle_request()

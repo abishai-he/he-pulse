@@ -1,9 +1,9 @@
 // HE Pulse: hiring intelligence on AI training companies. Watches their job boards, reads every posting, and breaks the
 // AI tutor and trainer roles down by domain, skills, experience, education, location and specifics.
-// Settings (Cloudflare dashboard): APP_PASSWORD (sign-in), OPENROUTER_API_KEY (reading postings), EXA_API_KEY (Mercor). D1 binding DB.
+// Settings (Cloudflare dashboard): APP_PASSWORD (sign-in), OPENROUTER_API_KEY (reading postings), EXA_API_KEY (Mercor via Exa), APIFY_TOKEN (LinkedIn job posts). D1 binding DB.
 
 import { gate } from './auth.js';
-import { parseSource, listJobs, fetchJob, BoardError } from './boards.js';
+import { parseSource, listJobs, fetchJob, BoardError, linkedinStart, linkedinCollect } from './boards.js';
 import { analyseJob, MODEL, DOMAINS } from './analyse.js';
 import { ensure, loadState, getSource, saveListing, sourceFailed, hash } from './db.js';
 
@@ -16,9 +16,26 @@ const err = (e) => json({ error: String(e?.message || e).slice(0, 300) }, e?.sta
 const id = (p) => `${p}-${crypto.randomUUID().slice(0, 8)}`;
 const clip = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 
-// Re-reads a source's listing and saves it.
+// Re-reads a source's listing and saves it. LinkedIn sources run on Apify for minutes: the first call starts the run and
+// returns { running: true }; later calls (the page checks back, and the hourly schedule) collect it when it has finished.
+const RUN_KEY = (id) => `run:${id}`;
 async function refreshSource(env, src) {
   try {
+    if (src.config.kind === 'linkedin') {
+      const db = env.DB, row = await db.prepare('SELECT v FROM meta WHERE k = ?1').bind(RUN_KEY(src.id)).first();
+      if (!row) {
+        const run = await linkedinStart(src.config, env, !src.last_checked_at);
+        await db.prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?1, ?2)').bind(RUN_KEY(src.id), JSON.stringify(run)).run();
+        return { running: true, started: true };
+      }
+      const run = JSON.parse(row.v);
+      let got;
+      try { got = await linkedinCollect(src.config, env, run); }
+      catch (e) { await db.prepare('DELETE FROM meta WHERE k = ?1').bind(RUN_KEY(src.id)).run(); throw e; }
+      if (!got.done) return { running: true, status: got.status, minutes: Math.round((Date.now() - run.startedAt) / 6e4) };
+      await db.prepare('DELETE FROM meta WHERE k = ?1').bind(RUN_KEY(src.id)).run();
+      return { ...(await saveListing(env, src, got.list)), dropped: got.dropped, cost: got.cost };
+    }
     const list = await listJobs(src.config, env);
     return await saveListing(env, src, list);
   } catch (e) {
@@ -75,7 +92,7 @@ async function body(request) {
 
 async function api(request, env, url) {
   const p = url.pathname, m = request.method;
-  if (p === '/api/ping') return json({ ok: true, model: MODEL, ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, db: !!env.DB, domains: DOMAINS });
+  if (p === '/api/ping') return json({ ok: true, model: MODEL, ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN, db: !!env.DB, domains: DOMAINS });
   const origin = request.headers.get('origin');
   if (origin && origin !== url.origin) return json({ error: 'Not allowed from this site.' }, 403);
   if (!env.DB) return json({ error: 'No database is connected (D1 binding DB).' }, 503);
@@ -83,7 +100,7 @@ async function api(request, env, url) {
   const db = env.DB;
   let r;
 
-  if (p === '/api/state') return m === 'GET' ? json({ ...(await loadState(env)), ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY }) : json({ error: 'Use GET.' }, 405);
+  if (p === '/api/state') return m === 'GET' ? json({ ...(await loadState(env)), ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN }) : json({ error: 'Use GET.' }, 405);
 
   // Competitors
   if (p === '/api/competitors' && m === 'POST') {
@@ -103,6 +120,7 @@ async function api(request, env, url) {
       db.prepare('DELETE FROM jobs WHERE competitor_id = ?1').bind(r[1]),
       db.prepare('DELETE FROM sources WHERE competitor_id = ?1').bind(r[1]),
       db.prepare('DELETE FROM competitors WHERE id = ?1').bind(r[1]),
+      db.prepare("DELETE FROM meta WHERE k LIKE 'run:%' AND substr(k, 5) NOT IN (SELECT id FROM sources)"),
     ]);
     return json({ deleted: r[1] });
   }
@@ -132,7 +150,7 @@ async function api(request, env, url) {
       return json(await refreshSource(env, src));
     }
     if (m === 'DELETE') {
-      await db.batch([db.prepare('DELETE FROM jobs WHERE source_id = ?1').bind(src.id), db.prepare('DELETE FROM sources WHERE id = ?1').bind(src.id)]);
+      await db.batch([db.prepare('DELETE FROM jobs WHERE source_id = ?1').bind(src.id), db.prepare('DELETE FROM sources WHERE id = ?1').bind(src.id), db.prepare('DELETE FROM meta WHERE k = ?1').bind(RUN_KEY(src.id))]);
       return json({ deleted: src.id });
     }
     if (m === 'PATCH') {
@@ -180,8 +198,11 @@ export default {
     if (!env.DB) return;
     ctx.waitUntil((async () => {
       await ensure(env, parseSource);
-      const due = (await env.DB.prepare("SELECT * FROM sources WHERE status = 'watching' AND (next_check_at IS NULL OR next_check_at <= ?1) ORDER BY next_check_at LIMIT ?2")
+      // Sources with a LinkedIn run in progress are checked every hour until it is collected, then the due ones.
+      const running = (await env.DB.prepare("SELECT s.* FROM sources s JOIN meta m ON m.k = 'run:' || s.id").all()).results;
+      const due = (await env.DB.prepare("SELECT * FROM sources WHERE status = 'watching' AND (next_check_at IS NULL OR next_check_at <= ?1) AND id NOT IN (SELECT substr(k, 5) FROM meta WHERE k LIKE 'run:%') ORDER BY next_check_at LIMIT ?2")
         .bind(Date.now(), DUE_PER_RUN).all()).results;
+      due.unshift(...running);
       for (const s of due) { try { await refreshSource(env, { ...s, config: JSON.parse(s.config) }); } catch { /* recorded on the source */ } }
       if (env.OPENROUTER_API_KEY) await processPending(env, null, BATCH);
     })());

@@ -4,6 +4,8 @@
 //   Lever       https://api.lever.co/v0/postings/<org>?mode=json
 // Mercor's expert marketplace (work.mercor.com) has no public job-board API and blocks automated visitors, so it is read
 // from Exa's search index (EXA_API_KEY): Exa returns the listing pages it has already stored; Mercor's site isn't contacted.
+// LinkedIn job posts (for companies such as Mercor that advertise expert roles there) come from Apify's HarvestAPI actor
+// "Advanced LinkedIn Job Scraper (No Cookies)" (harvestapi~linkedin-job-search, APIFY_TOKEN): no LinkedIn login or cookies.
 // SpaceX's careers page (spacex.com/careers/jobs) lists jobs from its two Greenhouse boards, "spacex" and "spacexglobal";
 // its filters (programs=, disciplines=) map onto the Greenhouse "Program" and "Discipline" fields.
 
@@ -50,8 +52,19 @@ export function parseSource(raw) {
     if (!org || !/^[\w.-]{1,80}$/.test(org)) throw new BoardError('That Lever link has no company name in it, like jobs.lever.co/<company>.');
     return { kind: 'lever', boards: [org], filters: {}, label: `Lever · ${org}` };
   }
-  if (host.endsWith('linkedin.com')) throw new BoardError('LinkedIn pages need a login, so they can\'t be watched.');
-  throw new BoardError('This job board isn\'t supported yet. Supported: SpaceX careers, Mercor (work.mercor.com), Greenhouse, Ashby and Lever boards.');
+  if (host.endsWith('linkedin.com')) {
+    // A company page (linkedin.com/company/<slug>, or its /jobs tab) → that company's LinkedIn job posts, through Apify.
+    if (seg[0] === 'company' && seg[1] && /^[\w%.-]{1,100}$/.test(seg[1])) {
+      const slug = decodeURIComponent(seg[1]).toLowerCase();
+      return {
+        kind: 'linkedin', company: `https://www.linkedin.com/company/${slug}`, slug, label: `LinkedIn jobs · ${slug} (via Apify)`, noClose: true,
+        queries: vals(u.searchParams.get('q')).length ? vals(u.searchParams.get('q')) : LI_QUERIES,
+        locations: vals(u.searchParams.get('locations')).length ? vals(u.searchParams.get('locations')) : LI_LOCATIONS,
+      };
+    }
+    throw new BoardError('For LinkedIn, give a company page, like https://www.linkedin.com/company/mercor-ai');
+  }
+  throw new BoardError('This job board isn\'t supported yet. Supported: SpaceX careers, LinkedIn company pages (job posts), Mercor (work.mercor.com), Greenhouse, Ashby and Lever boards.');
 }
 
 async function getText(url) {
@@ -135,6 +148,7 @@ const iso = (v) => { const t = Date.parse(v); return Number.isFinite(t) ? new Da
 export async function listJobs(src, env = {}) {
   const out = [];
   if (src.kind === 'exa') return listExa(src, env);
+  if (src.kind === 'linkedin') throw new BoardError('LinkedIn sources are read through runs (linkedinStart / linkedinCollect).', 500);
   if (src.kind === 'greenhouse') {
     for (const b of src.boards) {
       let text;
@@ -215,6 +229,60 @@ export async function listExa(src, env) {
   return out;
 }
 const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].slice(0, 10).map((b) => b.toString(16).padStart(2, '0')).join('');
+
+// ---- LinkedIn job posts through Apify. The actor needs a search query and a location for every search, so a company's
+// posts are found with a few broad queries in a few countries, filtered to that company's page. The first run takes
+// everything currently listed (up to LI_MAX per query and country); weekly runs take only the past week's posts.
+// Runs take minutes, so they are started here and collected later (the page checks back; the hourly schedule too).
+export const LI_ACTOR = 'harvestapi~linkedin-job-search';
+export const LI_QUERIES = ['AI trainer', 'expert', 'evaluator'];
+export const LI_LOCATIONS = ['United States', 'United Kingdom', 'Canada', 'India'];
+const LI_MAX = 100; // jobs per query and country
+const APIFY = 'https://api.apify.com/v2';
+async function apify(env, path, init = {}) {
+  if (!env.APIFY_TOKEN) throw new BoardError('APIFY_TOKEN is not set on the Worker, so LinkedIn job posts can\'t be read.', 503);
+  const res = await fetch(`${APIFY}${path}`, { ...init, headers: { authorization: `Bearer ${env.APIFY_TOKEN}`, 'content-type': 'application/json', ...(init.headers || {}) } });
+  let j = null; try { j = await res.json(); } catch {}
+  if (!res.ok) throw new BoardError(`Apify ${res.status}: ${j?.error?.message || res.statusText || 'request failed'}`.slice(0, 300), 502);
+  return j;
+}
+export async function linkedinStart(src, env, firstRun) {
+  const input = { searchQueries: src.queries, locations: src.locations, company: [src.company], maxItems: LI_MAX };
+  if (!firstRun) input.postedLimit = 'Past week';
+  const cap = Math.ceil((src.queries.length * src.locations.length * LI_MAX * 0.001 + 0.5) * 100) / 100; // most this run may charge, USD
+  const r = await apify(env, `/acts/${LI_ACTOR}/runs?maxTotalChargeUsd=${cap}`, { method: 'POST', body: JSON.stringify(input) });
+  return { id: r?.data?.id, dataset: r?.data?.defaultDatasetId, startedAt: Date.now(), cap };
+}
+// → { done: false } while running; { done: true, list, dropped } when finished; throws if the run failed.
+export async function linkedinCollect(src, env, run) {
+  const r = await apify(env, `/actor-runs/${encodeURIComponent(run.id)}`);
+  const st = r?.data?.status;
+  if (['READY', 'RUNNING'].includes(st)) return { done: false, status: st };
+  if (st !== 'SUCCEEDED') throw new BoardError(`The LinkedIn search ended as ${st || 'unknown'}${r?.data?.statusMessage ? `: ${r.data.statusMessage}` : ''}.`.slice(0, 300), 502);
+  const items = await apify(env, `/datasets/${encodeURIComponent(r.data.defaultDatasetId || run.dataset)}/items?clean=true&format=json&limit=5000`);
+  return { done: true, ...mapLinkedIn(src, Array.isArray(items) ? items : []), cost: r?.data?.usageTotalUsd ?? null, message: r?.data?.statusMessage || null };
+}
+// Apify items → postings. Only that company's own posts are kept: LinkedIn's search also returns related jobs.
+export function mapLinkedIn(src, items) {
+  const byId = new Map();
+  let dropped = 0;
+  for (const j of items) {
+    const c = j?.company || {};
+    const mine = String(c.universalName || '').toLowerCase() === src.slug || String(c.linkedinUrl || '').toLowerCase().replace(/\/+$/, '').endsWith(`/company/${src.slug}`);
+    if (!mine || !j?.id || !j?.title) { dropped++; continue; }
+    const id = String(j.id);
+    if (byId.has(id)) continue;
+    const loc = j.location?.linkedinText || j.location?.parsed?.text || null;
+    const sal = j.salary?.text || (j.salary?.min ? `${j.salary.currency || ''} ${j.salary.min}${j.salary.max ? `–${j.salary.max}` : ''}${j.salary.payPeriod ? ` / ${j.salary.payPeriod}` : ''}`.trim() : '');
+    byId.set(id, {
+      ext: id, title: String(j.title).trim(), url: j.linkedinUrl || `https://www.linkedin.com/jobs/view/${id}`,
+      location: loc, posted_at: iso(j.postedDate), updated: iso(j.postedDate),
+      meta: { Source: 'LinkedIn (Apify)', Company: c.name || null, 'Employment Type': j.employmentType || null, Workplace: j.workplaceType || null, Applicants: j.applicants ?? null, Salary: sal || null },
+      content: clean([j.descriptionText || toText(j.descriptionHtml || ''), sal && `Salary: ${sal}`, loc && `Location: ${loc}`].filter(Boolean).join('\n\n')),
+    });
+  }
+  return { list: [...byId.values()], dropped };
+}
 
 // One posting's description (Greenhouse only; Ashby and Lever include it in the listing).
 export async function fetchJob(src, ext) {

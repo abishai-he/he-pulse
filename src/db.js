@@ -48,15 +48,17 @@ const j = (t, d = null) => { try { return t ? JSON.parse(t) : d; } catch { retur
 
 export async function loadState(env) {
   const db = env.DB;
-  const [c, s, jb] = await db.batch([
+  const [c, s, jb, rn] = await db.batch([
     db.prepare('SELECT * FROM competitors ORDER BY created_at'),
     db.prepare('SELECT * FROM sources ORDER BY created_at'),
     db.prepare(`SELECT id, source_id, competitor_id, title, url, location, meta, posted_at, status, fields, domain, role_kind, model, analysed_at, error,
       first_seen_at, last_seen_at, closed_at FROM jobs ORDER BY posted_at DESC LIMIT 5000`),
+    db.prepare("SELECT k, v FROM meta WHERE k LIKE 'run:%'"),
   ]);
+  const runs = Object.fromEntries(rn.results.map((r) => [r.k.slice(4), j(r.v, {})]));
   return {
     competitors: c.results,
-    sources: s.results.map((x) => ({ ...x, config: j(x.config, {}) })),
+    sources: s.results.map((x) => ({ ...x, config: j(x.config, {}), run: runs[x.id] ? { startedAt: runs[x.id].startedAt } : null })),
     jobs: jb.results.map((x) => ({ ...x, meta: j(x.meta, {}), fields: j(x.fields) })),
   };
 }

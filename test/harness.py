@@ -80,6 +80,25 @@ def fetch_live(url):
 
 def route_out(route):
     url = route.request.url
+    if url.startswith('https://api.apify.com/'):
+        A = CALLS.setdefault('apify', {'runs': [], 'polls': 0})
+        if '/acts/harvestapi~linkedin-job-search/runs' in url and route.request.method == 'POST':
+            A['runs'].append(json.loads(route.request.post_data)); A['polls'] = 0
+            return route.fulfill(status=201, content_type='application/json', body=json.dumps({'data': {'id': f"run{len(A['runs'])}", 'defaultDatasetId': f"ds{len(A['runs'])}", 'status': 'READY'}}))
+        if '/actor-runs/' in url:
+            A['polls'] += 1
+            st = 'RUNNING' if A['polls'] == 1 else 'SUCCEEDED'
+            return route.fulfill(status=200, content_type='application/json', body=json.dumps({'data': {'status': st, 'defaultDatasetId': 'ds', 'usageTotalUsd': 0.012}}))
+        if '/datasets/' in url:
+            mk = lambda i, t, co, uni, d, desc: {'id': i, 'title': t, 'linkedinUrl': f'https://www.linkedin.com/jobs/view/{i}', 'postedDate': d, 'descriptionText': desc,
+                                               'location': {'linkedinText': 'United States (Remote)'}, 'employmentType': 'contract', 'workplaceType': 'remote', 'applicants': 40,
+                                               'salary': {'text': '$90/hr - $150/hr'}, 'company': {'name': co, 'universalName': uni, 'linkedinUrl': f'https://www.linkedin.com/company/{uni}'}}
+            items = [mk('4300000001', 'Finance Expert - AI Training', 'Mercor', 'mercor-ai', '2026-12-20T10:00:00.000Z', 'Mercor is hiring finance professionals to train AI. 5+ years in investment banking or private equity. CFA preferred. Remote, United States.'),
+                     mk('4300000002', 'Physics PhD - AI Tutor', 'Mercor', 'mercor-ai', '2026-12-18T10:00:00.000Z', 'Mercor is hiring physicists. PhD in Physics required. Write and grade graduate-level problems. Remote.'),
+                     mk('4300000001', 'Finance Expert - AI Training', 'Mercor', 'mercor-ai', '2026-12-20T10:00:00.000Z', 'dup'),
+                     mk('4300000003', 'Fire Protection Engineer', 'MERCOR S.A.', 'mercorsa', '2026-12-19T10:00:00.000Z', 'Not the AI company.')]
+            return route.fulfill(status=200, content_type='application/json', body=json.dumps(items))
+        return route.fulfill(status=404, content_type='application/json', body='{}')
     if url.startswith('https://api.exa.ai/'):
         body = json.loads(route.request.post_data); CALLS.setdefault('exa', []).append(body)
         res = []
@@ -119,7 +138,7 @@ const sqlShim = (q) => ({ q, p: [], bind(...a) { return { ...this, p: a }; },
   async first() { return (await window.__sql(this.q, this.p, 'all')).results[0] ?? null; },
   async run() { return await window.__sql(this.q, this.p, 'run'); } });
 const env = {
-  APP_PASSWORD: '""" + PASSWORD + """', OPENROUTER_API_KEY: 'test-key', EXA_API_KEY: 'test-exa',
+  APP_PASSWORD: '""" + PASSWORD + """', OPENROUTER_API_KEY: 'test-key', EXA_API_KEY: 'test-exa', APIFY_TOKEN: 'test-apify',
   DB: { prepare: sqlShim, async batch(list) { const out = []; for (const s of list) out.push(await s.all()); return out; } },
   ASSETS: { fetch: async (req) => { const u = new URL(req.url); const p = u.pathname === '/' ? '/index.html' : u.pathname; return realFetch('/public' + p); } },
 };
@@ -181,7 +200,7 @@ def main():
           const b = await import('/src/boards.js');
           const cases = {};
           for (const u of ['https://www.spacex.com/careers/jobs?programs=SpaceXSI&disciplines=Tutors', 'https://job-boards.greenhouse.io/anthropic', 'https://boards.greenhouse.io/embed/job_board?for=scaleai',
-                           'https://jobs.ashbyhq.com/mercor', 'https://jobs.lever.co/acme/123', 'https://www.linkedin.com/company/x', 'https://example.com/jobs', 'not a link'])
+                           'https://jobs.ashbyhq.com/mercor', 'https://jobs.lever.co/acme/123', 'https://www.linkedin.com/company/x', 'https://www.linkedin.com/company/mercor-ai/jobs', 'https://www.linkedin.com/in/someone', 'https://example.com/jobs', 'not a link'])
             { try { cases[u] = b.parseSource(u); } catch (e) { cases[u] = 'ERR ' + e.message; } }
           const m = (meta) => b.ghMatches({ metadata: meta }, { Program: ['SpaceXSI'], Discipline: ['Tutors'] });
           return { cases, match1: m([{ name: 'Program', value: ['SpaceXSI'] }, { name: 'Discipline', value: 'Human Data - Tutors' }]),
@@ -197,8 +216,11 @@ def main():
         check('Greenhouse, embed, Ashby and Lever links are recognised',
               c['https://job-boards.greenhouse.io/anthropic']['boards'] == ['anthropic'] and c['https://boards.greenhouse.io/embed/job_board?for=scaleai']['boards'] == ['scaleai']
               and c['https://jobs.ashbyhq.com/mercor']['kind'] == 'ashby' and c['https://jobs.lever.co/acme/123']['boards'] == ['acme'])
-        check('LinkedIn, unknown boards and non-links are refused with a reason',
-              all(str(c[u]).startswith('ERR') for u in ['https://www.linkedin.com/company/x', 'https://example.com/jobs', 'not a link']), c['https://example.com/jobs'])
+        li = c['https://www.linkedin.com/company/mercor-ai/jobs']
+        check('A LinkedIn company page (or its jobs tab) becomes a LinkedIn job-posts source for exactly that page',
+              isinstance(li, dict) and li['kind'] == 'linkedin' and li['company'] == 'https://www.linkedin.com/company/mercor-ai' and li['slug'] == 'mercor-ai', json.dumps(li))
+        check('Other LinkedIn pages, unknown boards and non-links are refused with a reason',
+              all(str(c[u]).startswith('ERR') for u in ['https://www.linkedin.com/in/someone', 'https://example.com/jobs', 'not a link']), c['https://www.linkedin.com/in/someone'])
         check('Filter matching: "Tutors" matches "Human Data - Tutors" only within SpaceXSI', r['match1'] and not r['match2'] and not r['match3'])
         check('HTML descriptions become plain text', r['text'] == 'Hello there\n\n• One', repr(r['text']))
         check('The board scan works on JSON with any spacing, and braces inside titles', r['spaced'] == [1], str(r['spaced']))
@@ -281,11 +303,11 @@ def main():
         mer = sql("SELECT COUNT(*) AS n, SUM(status='analysed') AS a FROM jobs WHERE competitor_id <> 'spacexsi'", [], 'all')['results'][0]
         check('Adding an Ashby board creates the competitor, lists its postings and reads them', mer['n'] > 20 and mer['a'] == mer['n'], json.dumps(mer))
         pg.screenshot(path=os.path.join(OUT, '4-sources.png'), full_page=True)
-        pg.fill('#f-src input[name=url]', 'https://www.linkedin.com/company/mercor')
+        pg.fill('#f-src input[name=url]', 'https://www.linkedin.com/in/someone')
         pg.click('#f-src button')
         try: pg.wait_for_function("() => document.querySelector('#toast').innerText.includes('LinkedIn')", timeout=10000); ok = True
         except Exception: ok = False
-        check('A LinkedIn link is refused on the page', ok, pg.inner_text('#toast'))
+        check('A LinkedIn profile link is refused on the page', ok, pg.inner_text('#toast'))
         pg.click('[data-act=pause] >> nth=0'); pg.wait_for_function("() => document.body.innerText.includes('Paused')")
         check('Pause works', sql("SELECT COUNT(*) AS n FROM sources WHERE status='paused'", [], 'all')['results'][0]['n'] == 1)
         pg.click('[data-act=pause] >> nth=0'); pg.wait_for_function("() => !document.body.innerText.includes('Paused')")
@@ -322,6 +344,28 @@ def main():
         check('A re-run keeps Mercor postings open (search results vary, so nothing is closed)', mc == 2, str(mc))
         mid2 = sql("SELECT id FROM competitors WHERE name='Mercor'", [], 'all')['results'][0]['id']
         pg.evaluate(f"""async () => {{ await fetch('/api/competitors/{mid2}', {{ method: 'DELETE' }}); }}""")
+
+        # ---- Mercor's LinkedIn job posts through Apify: run started, checked back, collected; other companies dropped
+        pg.goto(ORIGIN + '/#sources'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#f-src')
+        pg.select_option('#f-src select[name=competitor_id]', '__new'); pg.fill('#f-src input[name=new_name]', 'Mercor')
+        pg.fill('#f-src input[name=url]', 'https://www.linkedin.com/company/mercor-ai')
+        pg.click('#f-src button')
+        pg.wait_for_function("() => document.body.innerText.includes('LinkedIn search running')", timeout=20000)
+        try: pg.wait_for_function("() => document.querySelector('#toast').innerText.includes('LinkedIn postings found')", timeout=60000); okli = True
+        except Exception: okli = False
+        A = CALLS.get('apify', {'runs': []})
+        lj = sql("SELECT j.ext, j.title, j.url, j.status FROM jobs j JOIN sources s ON s.id = j.source_id WHERE s.config LIKE '%linkedin-job%' OR s.config LIKE '%\"linkedin\"%' ORDER BY j.ext", [], 'all')['results']
+        check('LinkedIn source: Apify run started with the company page, checked back while running, then collected and read',
+              okli and len(A['runs']) == 1 and A['runs'][0]['company'] == ['https://www.linkedin.com/company/mercor-ai'] and 'postedLimit' not in A['runs'][0] and all(j['status'] == 'analysed' for j in lj), json.dumps(A['runs'][:1]))
+        check('Only Mercor\'s own posts are kept (MERCOR S.A. and duplicates dropped), each linking to LinkedIn',
+              [j['ext'] for j in lj] == ['4300000001', '4300000002'] and lj[0]['url'] == 'https://www.linkedin.com/jobs/view/4300000001', json.dumps([(j['ext'], j['title']) for j in lj]))
+        lsrc = sql("SELECT id FROM sources WHERE config LIKE '%\"linkedin\"%'", [], 'all')['results'][0]['id']
+        sql("UPDATE sources SET next_check_at = 0 WHERE id = ?", [lsrc], 'run')
+        pg.evaluate("async () => { for (let i = 0; i < 3; i++) { const p = []; await window.__worker.default.scheduled({}, window.__env, { waitUntil: (x) => p.push(x) }); await Promise.all(p); } }")
+        check('Weekly run asks only for the past week\'s posts, and the hourly check collects it', len(A['runs']) == 2 and A['runs'][1].get('postedLimit') == 'Past week'
+              and sql("SELECT COUNT(*) AS n FROM meta WHERE k LIKE 'run:%'", [], 'all')['results'][0]['n'] == 0, json.dumps(A['runs'][1:]))
+        mid3 = sql("SELECT id FROM competitors WHERE name='Mercor'", [], 'all')['results'][0]['id']
+        pg.evaluate(f"""async () => {{ await fetch('/api/competitors/{mid3}', {{ method: 'DELETE' }}); }}""")
 
         # ---- Postings page and narrow layout
         pg.goto(ORIGIN + '/#postings'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('.po')
