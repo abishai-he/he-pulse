@@ -425,8 +425,8 @@ def main():
         except Exception: okt = False
         tj = sql("SELECT j.ext, j.title, j.status, j.url, j.content FROM jobs j JOIN sources s ON s.id = j.source_id WHERE s.config LIKE '%\"slug\":\"mercor-ai\"%' ORDER BY j.ext", [], 'all')['results']
         pages = CALLS.get('li_pages', [])
-        check('LinkedIn through treg: company id looked up, all pages read by company id (newest first), MERCOR S.A. dropped',
-              okt and [j['ext'] for j in tj] == ['4400000001', '4400000002', '4400000003'] and len(pages) == 2 and all(p.get('companyId') == '96009457' and p.get('sortBy') == 'date' for p in pages), json.dumps(pages))
+        check('LinkedIn through treg: company id looked up, all pages read by company id in each country (newest first), repeats and MERCOR S.A. dropped',
+              okt and [j['ext'] for j in tj] == ['4400000001', '4400000002', '4400000003'] and len(pages) == 8 and all(p.get('companyId') == '96009457' and p.get('sortBy') == 'date' for p in pages) and {p.get('location') for p in pages} == {'United States', 'United Kingdom', 'Canada', 'India'}, json.dumps(pages[:3]))
         check('Each job\'s description is fetched once through treg, then read by the model', sorted(CALLS.get('li_gets', [])) == ['4400000001', '4400000002', '4400000003'] and all(j['status'] == 'analysed' and 'Mercor is hiring' in (j['content'] or '') for j in tj), json.dumps([(j['ext'], j['status']) for j in tj]))
         tsrc = sql("SELECT id FROM sources WHERE config LIKE '%\"slug\":\"mercor-ai\"%'", [], 'all')['results'][0]['id']
         CALLS['li_drop'] = True; gets_before = len(CALLS['li_gets'])

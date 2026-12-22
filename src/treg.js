@@ -16,6 +16,8 @@ export async function treg(env, endpoint, { body = null, query = null, maxCost =
   if (!res.ok) throw new TregError(`treg ${res.status}: ${msg || text.slice(0, 160) || res.statusText}`.slice(0, 300), res.status === 401 || res.status === 402 ? res.status : 502);
   // Provider-native answers can carry their own failure inside a 200.
   if (j && typeof j.status === 'number' && j.status >= 400) throw new TregError(`treg (provider ${j.status}): ${msg || 'request failed'}`.slice(0, 300));
-  const cost = Number(res.headers.get('x-treg-cost') || res.headers.get('x-treg-charge')) || (typeof j?.cost === 'number' ? j.cost : null);
+  // The real charge: x-treg-cost-micro is in millionths of a dollar (a catalog price can differ, e.g. $0.004 not $0.001).
+  const micro = Number(res.headers.get('x-treg-cost-micro'));
+  const cost = Number.isFinite(micro) && res.headers.has('x-treg-cost-micro') ? micro / 1e6 : (typeof j?.cost === 'number' ? j.cost : null);
   return { body: j ?? text, cost };
 }

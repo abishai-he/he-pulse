@@ -293,12 +293,12 @@ export function mapLinkedIn(src, items) {
 
 // ---- LinkedIn jobs through treg (HarvestAPI): company id once, then the company's whole list, 25 a page, newest first.
 export const useTreg = (src, env) => src.kind === 'linkedin' && src.via !== 'apify' && !!env.TREG_TOKEN;
-const LI_PAGES = 40; // up to 1,000 jobs a check
+const LI_PAGES = 20; // up to 500 jobs per country a check
 async function linkedinCompanyId(src, env) {
   const db = env.DB, key = `liid:${src.slug}`;
   const got = db ? await db.prepare('SELECT v FROM meta WHERE k = ?1').bind(key).first() : null;
   if (got?.v) return got.v;
-  const r = await treg(env, 'harvestapi.linkedin.company.profile', { query: { universalName: src.slug } });
+  const r = await treg(env, 'harvestapi.linkedin.company.profile', { query: { universalName: src.slug } }); // about $0.004, once
   const id = r.body?.element?.id ?? r.body?.id;
   if (!id) throw new BoardError(`LinkedIn has no company page "${src.slug}".`, 404);
   if (db) await db.prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?1, ?2)').bind(key, String(id)).run();
@@ -308,11 +308,13 @@ export async function listLinkedInTreg(src, env) {
   const companyId = await linkedinCompanyId(src, env);
   const byId = new Map();
   let cost = 0, total = null;
-  for (let page = 1; page <= LI_PAGES; page++) {
-    const r = await treg(env, 'harvestapi.linkedin.search.jobs', { query: { companyId, sortBy: 'date', page: String(page) } });
+  // LinkedIn's job search needs a location (a company filter alone returns nothing), so each country is searched in turn.
+  const locs = src.locations?.length ? src.locations : LI_LOCATIONS;
+  for (const location of locs) for (let page = 1; page <= LI_PAGES; page++) {
+    const r = await treg(env, 'harvestapi.linkedin.search.jobs', { query: { companyId, location, sortBy: 'date', page: String(page) } });
     cost += r.cost || 0;
     const els = Array.isArray(r.body?.elements) ? r.body.elements : [];
-    total = r.body?.pagination?.totalElements ?? total;
+    total = (total || 0) + (page === 1 ? r.body?.pagination?.totalElements || 0 : 0);
     for (const j of els) {
       const uni = String(j?.company?.universalName || '').toLowerCase();
       if (!j?.id || (uni && uni !== src.slug)) continue;
