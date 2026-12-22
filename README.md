@@ -4,7 +4,7 @@ Intelligence on AI training companies: watches their job boards, reads every AI 
 
 ## Set up on Cloudflare
 
-1. **Database:** nothing to do. On the first deploy, Wrangler binds the D1 database called `he-pulse`, or creates it if it doesn't exist (`wrangler.jsonc` gives only its name). Tables are created on first use.
+1. **Database:** the D1 database `he-pulse` (ID `d289f8c2-53bc-4694-8db8-3d523071a7e3`) is bound as `DB` in `wrangler.jsonc`. For a new account, create a D1 database and put its ID there. Tables are created on first use.
 2. **Worker:** go to Workers & Pages → Create → Import a repository, and pick this repo. It deploys on every push.
 3. **Settings:** under Worker → Settings → Variables and Secrets, add:
    - `APP_PASSWORD`: the team's sign-in password (required; without it nothing is served).

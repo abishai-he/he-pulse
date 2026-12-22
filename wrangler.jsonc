@@ -5,9 +5,9 @@
   // Every request runs the Worker first, so the password check covers the page and the API.
   // Set APP_PASSWORD and OPENROUTER_API_KEY in Cloudflare (secret or plain variable). Never put them in this file.
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
-  // Storage: D1 database "he-pulse". No database_id: on deploy, Wrangler binds the D1 database with this name, or creates it
-  // (automatic provisioning). Tables are created on first use (src/db.js). Bindings added only in the dashboard are removed on deploy.
-  "d1_databases": [{ "binding": "DB", "database_name": "he-pulse" }],
+  // Storage: D1 database "he-pulse" (ID given by the user on 22 Dec 2026; not secret). Tables are created on first use (src/db.js).
+  // Bindings added only in the dashboard are removed on the next deploy, so the binding lives here.
+  "d1_databases": [{ "binding": "DB", "database_name": "he-pulse", "database_id": "d289f8c2-53bc-4694-8db8-3d523071a7e3" }],
   // Hourly: refresh sources whose 7 days are up, then read new postings.
   "triggers": { "crons": ["7 * * * *"] },
   "observability": { "enabled": true },
