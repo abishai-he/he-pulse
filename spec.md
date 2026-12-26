@@ -39,6 +39,7 @@ Times are India Standard Time (IST).
 | 27 | 26 Dec 2026, 16:47 IST | Dark theme made much darker, as the user asked ("black or much darker navy"). The page background is near-black (`#030407`), the sidebar and top bar `#05070b`, and cards, inputs, chips and menus a step lighter (around `#0a0d14` to `#0c1018`), so they still stand out. 57 of 57 tests pass. | 5 | `public/index.html` |
 | 28 | 26 Dec 2026, 16:50 IST | Card and panel borders changed from the light blue `#2596be` to the indigo-leaning blue `#1766d2` in both light and dark mode, as the user asked. This covers the `--edge` colour, the hero's dividers and the posting line borders. Chart bars keep the light blue gradient. 57 of 57 tests pass. | 5 | `public/index.html` |
 | 29 | 26 Dec 2026, 16:53 IST | Dark-mode borders made subtler, as the user asked: cards, panels, dividers, the tab line and posting lines use a dim navy (`#1a2f52`) instead of `#1766d2`. The selected tab's underline keeps `#1766d2`. Light mode is unchanged. 57 of 57 tests pass. | 5 | `public/index.html` |
+| 30 | 26 Dec 2026, 16:55 IST | Dark-mode borders changed again, as the user asked: they now use the same blue as the selected sidebar item's outline, sky blue at half opacity (`#6bb3ff80`). This replaces row 29's dim navy. The selected tab's underline is solid `#6bb3ff`. Light mode is unchanged (`#1766d2`). 57 of 57 tests pass. | 5 | `public/index.html` |
 
 ---
 

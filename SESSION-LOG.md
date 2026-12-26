@@ -226,3 +226,4 @@ The project spec is `spec.md`, which has its own change log. This file covers th
 - **16:47 IST:** the user wanted it black or a much darker navy. Backgrounds are now near-black, with cards a step lighter. 57 of 57 tests pass, and it was pushed.
 - **16:50 IST:** card borders changed from light blue `#2596be` to the indigo-leaning `#1766d2` in both modes; chart bars unchanged. 57 of 57 tests pass, and it was pushed.
 - **16:53 IST:** dark-mode borders softened to a dim navy `#1a2f52` (the selected tab keeps `#1766d2`); light mode unchanged. 57 of 57 tests pass, and it was pushed.
+- **16:55 IST:** the user wanted dark-mode borders in the blue of the selected sidebar item's outline, so they're now `#6bb3ff80` (the selected tab is `#6bb3ff`). 57 of 57 tests pass, and it was pushed.
