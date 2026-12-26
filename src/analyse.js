@@ -2,6 +2,8 @@
 // Only facts stated in the posting are kept; anything not stated stays empty. Routed only to providers that keep no data.
 
 export const MODEL = 'openai/gpt-oss-120b';
+// Bumped when the reading rules change: a breakdown made under older rules is redone when its posting is read again.
+export const RULES_V = 2; // 2 (26 Dec 2026): role kinds defined, "Data collection or research contributor" added, board context
 const URL_ = 'https://openrouter.ai/api/v1/chat/completions';
 
 export const DOMAINS = [
@@ -10,7 +12,7 @@ export const DOMAINS = [
   'Data Science & ML', 'Humanities & Social Sciences', 'Writing & Creative', 'Audio, Music & Voice', 'Images, Design & Video',
   'Safety & Red-teaming', 'Generalist', 'Other',
 ];
-export const ROLE_KINDS = ['AI tutor or trainer', 'Annotator or labeler', 'Expert reviewer or rater', 'Human data operations or engineering', 'Not a data role'];
+export const ROLE_KINDS = ['AI tutor or trainer', 'Annotator or labeler', 'Expert reviewer or rater', 'Data collection or research contributor', 'Human data operations or engineering', 'Not a data role'];
 export const MODALITIES = ['Text', 'Audio & speech', 'Images', 'Video', 'Code', 'Multimodal'];
 export const EDU = ['None stated', 'High school', 'Associate', 'Bachelor', 'Master', 'PhD', 'Professional degree (MD, JD, CPA…)'];
 const EMP = ['Temporary', 'Contract', 'Freelance', 'Permanent', 'Internship'];
@@ -22,7 +24,14 @@ Rules:
 - Keep each list item short (1-6 words), in the posting's own terms, without duplicates.
 - "domain" is the field of expertise the hire brings, picked from: ${DOMAINS.join('; ')}. A language tutor is "Languages & Linguistics" even when the data is audio. GPU, CUDA, chip or kernel work is "Hardware & GPUs".
 - "subdomain" names the specialism inside the domain, as specific as the posting allows (e.g. "Maltese", "GPU kernel engineering", "Derivatives pricing", "Organic chemistry").
-- "role_kind" is one of: ${ROLE_KINDS.join('; ')}.
+- "role_kind" is one of these (most postings on these boards are paid expert or contributor work for AI data, whatever the job title):
+  · "AI tutor or trainer": writes prompts, answers, solutions or explanations to train AI models, or teaches them a skill (RLHF, SFT data).
+  · "Annotator or labeler": labels, tags, transcribes, segments or classifies data.
+  · "Expert reviewer or rater": evaluates, grades, ranks, fact-checks or red-teams AI outputs.
+  · "Data collection or research contributor": records, creates or collects data (audio, video, photos, writing, surveys, tasks), or does research, analysis or project work for the company's clients (often AI labs), as a paid contributor.
+  · "Human data operations or engineering": the company's own staff who run data work (project or programme managers, contributor QA leads, recruiters for experts, data-pipeline engineers).
+  · "Not a data role": ONLY the company's own corporate jobs with no part in producing or running AI data work (e.g. sales, marketing, finance, legal, HR, office roles, engineers building its own product).
+  A paid expert, fellow, contractor or project opportunity (hourly or per task, "help train AI", "for leading AI labs" or "for our clients") is never "Not a data role", even when its title reads like an ordinary job (e.g. "Luxury Travel Advisor - Expert", "Insurance Service Manager", "Corporate Finance Analyst"): pick the kind that fits its tasks. When unsure, choose a data kind, not "Not a data role".
 - "modality" lists the kinds of data worked on, from: ${MODALITIES.join('; ')}.
 - "specifics" are the most specific, distinctive requirements (e.g. "CUDA kernel optimisation", "CEFR C1 Maltese", "Prosody annotation", "12+ years GPU kernels").
 - "experience.min_years" is the smallest number of years asked for (a number), or null. Put the area of that experience in "experience.area".
@@ -114,6 +123,7 @@ export async function chatJSON(env, system, user, maxTokens = 3000) {
 export async function analyseJob(env, job) {
   if (!env.OPENROUTER_API_KEY) throw new Error('OPENROUTER_API_KEY is not set on the Worker.');
   const user = [
+    job.context && `Board: ${job.context}`,
     `Title: ${job.title}`,
     job.location && `Listed location: ${job.location}`,
     job.meta && Object.keys(job.meta).length && `Board fields: ${Object.entries(job.meta).filter(([, v]) => v != null && v !== '').map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join('; ')}`,
@@ -122,9 +132,9 @@ export async function analyseJob(env, job) {
   const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }];
   let r = await chat(env, messages, 0);
   try {
-    return { fields: normalise(parseJSON(r.text)), model: r.model, usage: r.usage };
+    return { fields: { ...normalise(parseJSON(r.text)), rules_v: RULES_V }, model: r.model, usage: r.usage };
   } catch (e) {
     r = await chat(env, [...messages, { role: 'assistant', content: String(r.text).slice(0, 4000) }, { role: 'user', content: `That was not valid: ${String(e.message).slice(0, 200)}. Return ONLY the JSON object in the required shape.` }], 0.3);
-    return { fields: normalise(parseJSON(r.text)), model: r.model, usage: r.usage };
+    return { fields: { ...normalise(parseJSON(r.text)), rules_v: RULES_V }, model: r.model, usage: r.usage };
   }
 }

@@ -261,3 +261,17 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   2. Try Exa search on the platform once `EXA_API_KEY` is set.
   3. Tune the reading prompt from real output.
   4. Milestone 2: a cited "what's new" summary for each company.
+
+## 17. "Not a data role" fixed (26 Dec 2026, 20:09 IST)
+
+- **Asked:** why data-collection and client-research postings are marked "Not a data role", and why that label was added.
+- **Why it exists:** to separate the companies' own staff jobs from expert and contributor work, for the "Tutor and trainer roles only" filter and the home counts.
+- **Why it was wrong:** the role kinds had no definitions, so the model went by job titles.
+- **Fixed:**
+  - every role kind is now defined;
+  - a "Data collection or research contributor" kind is added;
+  - "Not a data role" is kept for corporate jobs only, and contributor opportunities never get it;
+  - Handshake and Mercor expert boards are read with their context;
+  - the rules are versioned, so old labels are redone on re-read;
+  - the bulk bar has "Select the n marked not a data role".
+- 77 of 77 tests pass, and it was pushed. **To fix the existing labels:** on a company page, untick "Tutor and trainer roles only", click "Select the n marked not a data role", then press "Read selected".

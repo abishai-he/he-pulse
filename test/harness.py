@@ -47,6 +47,7 @@ def fake_model(body):
         return fake_sort(next(m['content'] for m in msgs if m['role'] == 'user'))
     CALLS['openrouter'] += 1
     user = next(m['content'] for m in msgs if m['role'] == 'user')
+    CALLS.setdefault('prompts', []).append((msgs[0]['content'], user))
     if CALLS['bad_json_once']:
         CALLS['bad_json_once'] = False
         return {'choices': [{'message': {'content': 'Sorry, here it is: {not json'}}], 'model': 'openai/gpt-oss-120b'}
@@ -689,6 +690,32 @@ def main():
         sent = pg.evaluate('window.__sent')
         st = sql(f"SELECT status FROM jobs WHERE id IN ({','.join('?' * len(ids_all))})", ids_all, 'all')['results']
         check('Bulk read of more postings than one request: sent 5 at a time, all read', len(ids_all) > 5 and all(x['status'] == 'analysed' for x in st) and sent and max(sent) <= 5 and sum(sent) >= len(ids_all), json.dumps([len(ids_all), sent, [x['status'] for x in st]]))
+
+        # ---- role kinds: defined in the prompt; Handshake postings carry the board's context; old-rule breakdowns are redone
+        sysp = CALLS['prompts'][-1][0]
+        hs_users = [u for _, u in CALLS['prompts'] if 'Title: Physics Expert' in u or 'Title: Finance Professional' in u]
+        check('The prompt defines each role kind and keeps "Not a data role" for the company\'s own corporate jobs',
+              'Data collection or research contributor' in sysp and 'ONLY the company\'s own corporate jobs' in sysp and 'Luxury Travel Advisor' in sysp, sysp[sysp.find('role_kind'):][:120])
+        check('Handshake postings are read with the board\'s context (every posting is contributor work)',
+              hs_users and all(u.startswith('Board: Handshake AI opportunities') for u in hs_users), (hs_users or [''])[0][:100])
+        pj = sql("SELECT id, fields FROM jobs WHERE source_id = ? ORDER BY ext", [hsrc['id']], 'all')['results']
+        old = json.loads(pj[0]['fields']); old.pop('rules_v', None); old['role_kind'] = 'Not a data role'
+        sql("UPDATE jobs SET fields = ?, role_kind = 'Not a data role' WHERE id = ?", [json.dumps(old), pj[0]['id']], 'run')
+        nd_ids = sorted(r['id'] for r in sql("SELECT id FROM jobs WHERE source_id = ? AND role_kind = 'Not a data role'", [hsrc['id']], 'all')['results'])
+        pg.goto(ORIGIN + f'/#c/{hcid}'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#postings-sec .bulk')
+        if pg.locator('#postings-sec [data-f=role]').is_checked(): pg.locator('#postings-sec [data-f=role]').uncheck(); pg.wait_for_timeout(200)
+        nd = pg.locator('#postings-sec [data-act=selnotdata]')
+        ndt = nd.inner_text() if nd.count() else ''
+        if nd.count(): nd.click(); pg.wait_for_timeout(100)
+        picked = pg.evaluate('[...S.sel]')
+        pg.locator('#postings-sec [data-sel]').nth(1).check(); pg.wait_for_timeout(100)  # plus one read under the current rules
+        n_model = CALLS['openrouter']
+        pg.click('#postings-sec [data-act=bulkread]')
+        pg.wait_for_function("() => !document.querySelector('[data-act=bulkread]').innerText.includes('Reading')", timeout=60000)
+        pg.wait_for_timeout(300)
+        rk = json.loads(sql("SELECT fields FROM jobs WHERE id = ?", [pj[0]['id']], 'all')['results'][0]['fields'])
+        check('"Select the n marked not a data role" picks them; reading again redoes an old-rules breakdown but keeps one made under the current rules',
+              ndt == f'Select the {len(nd_ids)} marked not a data role' and sorted(picked) == nd_ids and CALLS['openrouter'] - n_model == 1 and rk.get('rules_v') == 2, json.dumps([ndt, picked, CALLS['openrouter'] - n_model, rk.get('rules_v')]))
 
         # ---- dark mode toggle: switches the theme, relabels the button, remembers the choice
         pg.evaluate("document.documentElement.dataset.theme = 'light'; localStorage.removeItem('hep-theme')")

@@ -4,7 +4,7 @@
 
 import { gate } from './auth.js';
 import { parseSource, readMethods, listJobs, fetchJob, BoardError, linkedinStart, linkedinCollect, useTreg } from './boards.js';
-import { analyseJob, MODEL, DOMAINS } from './analyse.js';
+import { analyseJob, MODEL, DOMAINS, RULES_V } from './analyse.js';
 import { ensure, loadState, getSource, saveListing, sourceFailed, hash, addDefaultWatches } from './db.js';
 import { checkWatch, checkWatchNow, KINDS, SignalError } from './signals.js';
 import { fetchLogo } from './logo.js';
@@ -48,6 +48,11 @@ async function refreshSource(env, src) {
   }
 }
 
+const currentRules = (f) => { try { return JSON.parse(f)?.rules_v === RULES_V; } catch { return false; } };
+// What the model is told about a board whose postings are all contributor work (so none is taken for a staff job).
+const boardContext = (cfg) => cfg.kind === 'handshake' || cfg.from === 'handshake' ? 'Handshake AI opportunities: every posting is a paid, project-based contributor opportunity on Handshake\'s AI data work (Handshake AI Fellowship).'
+  : cfg.kind === 'exa' && cfg.site === 'work.mercor.com' ? 'Mercor expert marketplace: every posting is a paid expert or contractor opportunity doing AI data work for Mercor\'s clients.' : null;
+
 // Reads up to BATCH pending postings (optionally for one source): fetches the description if needed, skips the model
 // when the description is unchanged since it was last read, and saves the fields.
 async function processPending(env, sourceId = null, limit = BATCH, ids = null) {
@@ -73,7 +78,7 @@ async function processPending(env, sourceId = null, limit = BATCH, ids = null) {
       const fresh = src.config.kind === 'linkedin' && r.content ? null : await fetchJob(src.config, r.ext, env);
       if (fresh !== null) {
         const nh = await hash(fresh);
-        if (nh === h && r.fields) { // same description as last time: keep the fields
+        if (nh === h && r.fields && currentRules(r.fields)) { // same description, read under the current rules: keep the fields
           await db.prepare("UPDATE jobs SET status = 'analysed', error = NULL WHERE id = ?1").bind(r.id).run();
           skipped++; return;
         }
@@ -81,7 +86,7 @@ async function processPending(env, sourceId = null, limit = BATCH, ids = null) {
       }
       if (!content) throw new Error('The posting has no description.');
       let meta = {}; try { meta = JSON.parse(r.meta || '{}'); } catch {}
-      const a = await analyseJob(env, { title: r.title, location: r.location, meta, content });
+      const a = await analyseJob(env, { title: r.title, location: r.location, meta, content, context: boardContext(src.config) });
       await db.prepare("UPDATE jobs SET content = ?2, content_hash = ?3, status = 'analysed', fields = ?4, domain = ?5, role_kind = ?6, model = ?7, analysed_at = ?8, error = NULL WHERE id = ?1")
         .bind(r.id, content, h, JSON.stringify(a.fields), a.fields.domain, a.fields.role_kind, a.model, Date.now()).run();
       done++;
