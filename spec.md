@@ -34,6 +34,7 @@ Times are India Standard Time (IST).
 | 22 | 22 Dec 2026, 22:23 IST | Logos have no backgrounds (user's request): logo tiles have no fill or border, and a logo whose four corners are one solid colour has that colour made transparent in the page (canvas, once per page load). The fade follows each pixel's distance from the background, scaled to the logo's contrast; a light mark, or any mark on a dark square, is drawn in the page's ink so it stays visible; a cut-out mark keeps its shape. SpaceX's white X on black now shows as a dark X; Mercor's M is unchanged. | 5 | `public/index.html` |
 | 23 | 22 Dec 2026, 22:25 IST | **SpaceXSI postings backfilled in the live database** from SpaceX's public Greenhouse boards (no treg, as asked): all 13 had no description or breakdown, because the Worker has no model key. Greenhouse now lists 9 tutor postings (Irish and Maltese: US, UK, Canada, Australia; Irish also Ireland); the 4 Icelandic roles were taken down and are marked "No longer listed". The 9 got their full descriptions and breakdowns, read with exact rules from their shared template (language and CEFR levels, country, 6-month temporary contract, schedule, hours, no visa sponsorship, required and preferred skills, specifics), recorded as "rules on SpaceX's posting text (backfill)". New script `test/backfill_spacex.py` (re-runnable; `--d1` or `--sqlite`). | 2, 4 | `test/backfill_spacex.py` (new); live database |
 | 24 | 26 Dec 2026, 16:07 IST | **Two milestones set by the user.** Milestone 1: coverage of many more AI data companies (the user will share the names). Milestone 2: granular, up-to-date intel on what is going on at each company, from social media first: a "what's new" summary of recent posts and news, like Grok's summaries of recent X activity. See section 10. Milestone 2's summary is the first place HE Pulse writes text of its own, so every line must cite its sources. | 10 | Spec only |
+| 25 | 26 Dec 2026, 16:16 IST | **Milestone 1 started: 8 AI data companies added to the live app** (Scale AI, Turing, Toloka, AfterQuery, Handshake, Labelbox, Invisible Technologies, micro1), with websites and their public job boards (7 of 8; micro1 has none). As the user asked, nothing is read yet: the boards and the default signal watches (news, papers, funding) are **paused**; logos load on the next page view. LinkedIn pages found for each but not added as sources yet. See section 11. | 10, 11 | `test/add_companies.py` (new); live database |
 
 ---
 
@@ -316,3 +317,45 @@ For each company:
   - the raw feed stays visible underneath.
 - **Done when:** every company page opens with a dated, cited "What's new" summary, the home page has the combined one, and spot checks find no bullet without a source.
 - **Needs:** key people's X and LinkedIn accounts per company (the user, or found through treg people search), and a decision on Grok vs our model after a test on 2–3 companies.
+
+## 11. Session of 26 Dec 2026: Milestone 1, companies added (26 Dec 2026, 16:16 IST)
+
+**Asked:** add Scale AI, Turing, Toloka, AfterQuery, Handshake, Labelbox, Invisible Technologies and micro1 to the page, without scraping them yet.
+
+### What was found (26 Dec 2026)
+
+| Company | Website | Public job board (free) | Jobs on it | LinkedIn page | Notes |
+|---|---|---|---|---|---|
+| Scale AI | scale.com | Greenhouse `scaleai` | 145 | `scaleai` | Expert roles on the board: "Human Frontier Collective" fellows (finance, legal, medical, STEM, ML, SWE). Its expert marketplace is Outlier. |
+| Turing | turing.com | Greenhouse `turing` | 31 | `turingcom` | Board is staff roles only; expert roles are on work.turing.com and LinkedIn. Other companies named Turing exist (`teamturingai`, `turing-ai`). |
+| Toloka | toloka.ai | Greenhouse `toloka` | 11 | `toloka` | Freelance ML researcher and technical consultant roles on the board |
+| AfterQuery | afterquery.com | Ashby `afterquery` | 41 | `afterquery` | Research fellow, contract technical writer |
+| Handshake | joinhandshake.com | Ashby `handshake` | 81 | `team-handshake` | Board is mostly staff roles; expert (MOVE/fellow) work is elsewhere. Other companies named Handshake exist. |
+| Labelbox | labelbox.com | Greenhouse `labelbox` | 14 | `labelbox` | Expert marketplace is Alignerr |
+| Invisible Technologies | invisibletech.ai | Greenhouse `invisibletech` (a second board, `invisible`, has 5 general listings) | 20 | `invisible-technologies-inc-` | Several Invisible pages exist on LinkedIn; this is the main one |
+| micro1 | micro1.ai | None found (Greenhouse, Ashby, Lever) | – | `micro1` | Needs LinkedIn through treg; its own board loads from an internal API |
+
+As with Mercor, public boards are mostly staff jobs; most expert and tutor roles are posted on LinkedIn or the companies' own marketplaces.
+
+### What was done
+
+- **Added:** `test/add_companies.py --d1` put the 8 companies (name, website) and the 7 public boards into the live database. It's re-runnable; `--linkedin` would also add the LinkedIn pages.
+- **Paused, as asked:**
+  - the 7 board sources are **paused** and show "never read";
+  - each company's default signal watches (news, papers, funding) were added **paused**, so the hourly check won't run them once the keys are set.
+- **Logos:** fetched by the app on the next page view, from each website (Google's favicon service where a site refuses).
+- **Live database now:** 10 companies. SpaceXSI (9 open postings) and Mercor (122 jobs, waiting to be read) are still active, and their 6 signal watches will run once `TREG_TOKEN` is set.
+
+### To start reading a company (when the user says so)
+
+1. **Resume its board source** (Sources → Resume, or Refresh now). Free.
+2. **Optionally add its LinkedIn page** for expert roles: `python3 test/add_companies.py --d1 --linkedin`, or add the link on the page. Through treg: about $0.01 a check, plus $0.001 per new job description.
+3. **Resume its signal watches** on its Signals tab.
+
+### Keys the live Worker needs for job search
+
+- **Public boards** (Greenhouse, Ashby, Lever, SpaceX careers): no key.
+- **`OPENROUTER_API_KEY`:** missing (SpaceXSI's postings were never broken down, and Mercor's 122 are still waiting). Without it, jobs are listed but get no domain, skills or pay breakdown, and Signals aren't sorted.
+- **`TREG_TOKEN`:** for LinkedIn job sources (Mercor, micro1) and all Signals except website pages. Not confirmed on the Worker.
+- **Optional:** `APIFY_TOKEN` (only for LinkedIn sources forced to Apify); `EXA_API_KEY` (only for Mercor's explore page via Exa, not in use).
+- **`APP_PASSWORD`:** set (the app asks for sign-in).

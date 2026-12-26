@@ -205,3 +205,13 @@ The project spec is `spec.md`, which has its own change log. This file covers th
 - **Backfill:** `test/backfill_mercor.py --d1` loaded Mercor, its LinkedIn source and 122 jobs with descriptions into the live database.
 - **Before the backfill,** the live database held SpaceXSI's 13 postings, all waiting to be read. So the Worker needs `OPENROUTER_API_KEY`.
 - **treg:** $0.84 of the $1 credit left.
+
+## 13. Session of 26 Dec 2026 (26 Dec 2026, 16:16 IST)
+
+- **Milestones:** two were set and written into the spec (section 10): coverage of more AI data companies, and a cited "what's new" summary per company from social media and news, like Grok's X summaries.
+- **8 companies added to the live app** (spec section 11): Scale AI, Turing, Toloka, AfterQuery, Handshake, Labelbox, Invisible Technologies, micro1.
+  - Each has a website, plus its public job board where one exists (7 of 8).
+  - As asked, nothing is read yet: the boards and the default signal watches are paused.
+  - LinkedIn pages were found for all 8, but not added as sources.
+- **Keys:** the live Worker is missing `OPENROUTER_API_KEY` (no breakdowns), and probably `TREG_TOKEN` (LinkedIn and Signals). The user is wiring both up.
+- **Lead-IQ spec:** section 30 records the live treg test of one LinkedIn profile ($0.00435, 20.4 s, ~7,000–9,000 tokens), and the profile JSON is saved in `/Users/abishai/Claude/`.
