@@ -243,3 +243,21 @@ The project spec is `spec.md`, which has its own change log. This file covers th
 - **17:22 IST:** on the platform, Handshake's postings said "Not fetched yet". Descriptions were fetched only when the model read them, and the live Worker has no `OPENROUTER_API_KEY`. Now descriptions are fetched without the key (the postings stay waiting to be read), and the key in Cloudflare turns on the breakdown. 68 of 68 tests pass, and it was pushed.
 - **17:59 IST:** bulk read added: checkboxes on postings, select all or the not-read ones, and 'Read selected (n)', which fetches again and reads, 10 a request. Handshake descriptions now drop the site's menu, sign-in, sign-up, apply and footer text even when the page's 'Apply now' marker isn't found. Old descriptions are cleaned when next read. 72 of 72 tests pass, and it was pushed.
 - **18:07 IST:** the bulk read on the platform was slow (stuck at 0 at first, then 30/213). Now reading runs 5 at a time with a 25-second budget per request, the model is asked for low reasoning effort with a 75-second limit, and the page sends 5 postings per request. 74 of 74 tests pass, and it was pushed.
+
+## 16. Where things stand (26 Dec 2026, 18:13 IST)
+
+- **Confirmed working on the platform:** Handshake AI added as a Direct source, with its 213 postings fetched and read through the bulk read (faster since 18:07 IST).
+- **Keys:** `OPENROUTER_API_KEY` is on the live Worker as a plain variable. It's safe from outside (never sent to the browser, not in the repo, behind the password) and kept across deploys (`keep_vars`). Re-adding it as a secret is advised, so it's hidden in the Cloudflare dashboard; the same goes for `TREG_TOKEN` and `EXA_API_KEY` if they're plain. Exa search needs `EXA_API_KEY` on the Worker (not confirmed).
+- **Today's changes, all pushed to `main`:**
+  - dark mode toggle (16:40), made near-black (16:47);
+  - border colours (16:50, 16:53, 16:55);
+  - source-type and read-method toggles, the Handshake reader and Exa search for any board (17:14);
+  - descriptions fetched without a model key (17:22);
+  - bulk read and the Handshake text cleanup (17:59);
+  - faster reading (18:07).
+  - 74 of 74 tests pass.
+- **Next:**
+  1. Read the other companies' boards (still paused) the same way.
+  2. Try Exa search on the platform once `EXA_API_KEY` is set.
+  3. Tune the reading prompt from real output.
+  4. Milestone 2: a cited "what's new" summary for each company.
