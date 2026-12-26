@@ -222,4 +222,5 @@ The project spec is `spec.md`, which has its own change log. This file covers th
 - **Built:** a moon or sun button in the top bar. It remembers the choice in the browser and otherwise follows the device setting, with no white flash on load. Dark navy backgrounds, the same layout and `#2596be` edges. Logos sit on a small white tile.
 - **Test fix:** the harness took the page's first `<script>`, which is now the theme script in `<head>`. It now takes the `<body>` script. A toggle test was added: 57 of 57 pass.
 - Checked on the local server: the home page, Postings with a posting open, and a company page, in both themes, with no page errors.
-- **Not yet pushed** (pushing to `main` redeploys the live app).
+- Pushed (`7780fed`) at the user's request.
+- **16:47 IST:** the user wanted it black or a much darker navy. Backgrounds are now near-black, with cards a step lighter. 57 of 57 tests pass, and it was pushed.
