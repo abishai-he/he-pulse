@@ -224,3 +224,4 @@ The project spec is `spec.md`, which has its own change log. This file covers th
 - Checked on the local server: the home page, Postings with a posting open, and a company page, in both themes, with no page errors.
 - Pushed (`7780fed`) at the user's request.
 - **16:47 IST:** the user wanted it black or a much darker navy. Backgrounds are now near-black, with cards a step lighter. 57 of 57 tests pass, and it was pushed.
+- **16:50 IST:** card borders changed from light blue `#2596be` to the indigo-leaning `#1766d2` in both modes; chart bars unchanged. 57 of 57 tests pass, and it was pushed.

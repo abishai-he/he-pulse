@@ -37,6 +37,7 @@ Times are India Standard Time (IST).
 | 25 | 26 Dec 2026, 16:16 IST | **Milestone 1 started: 8 AI data companies added to the live app** (Scale AI, Turing, Toloka, AfterQuery, Handshake, Labelbox, Invisible Technologies, micro1), with websites and their public job boards (7 of 8; micro1 has none). As the user asked, nothing is read yet: the boards and the default signal watches (news, papers, funding) are **paused**; logos load on the next page view. LinkedIn pages found for each but not added as sources yet. See section 11. | 10, 11 | `test/add_companies.py` (new); live database |
 | 26 | 26 Dec 2026, 16:40 IST | **Dark mode toggle**, as the user asked: a moon or sun button in the top bar, next to search, switches between light and dark. The choice is kept in the browser (`localStorage` `hep-theme`). Without a saved choice, the page follows the device's light or dark setting. It's applied before the page draws, so there's no white flash. The dark theme keeps the layout and the `#2596be` edges, with dark navy backgrounds and lighter text and chips. Logos sit on a small white tile so dark logos stay visible. The test harness now reads the app's script from `<body>`, and a toggle test was added (57 of 57 pass). | 5 | `public/index.html`, `test/harness.py` |
 | 27 | 26 Dec 2026, 16:47 IST | Dark theme made much darker, as the user asked ("black or much darker navy"). The page background is near-black (`#030407`), the sidebar and top bar `#05070b`, and cards, inputs, chips and menus a step lighter (around `#0a0d14` to `#0c1018`), so they still stand out. 57 of 57 tests pass. | 5 | `public/index.html` |
+| 28 | 26 Dec 2026, 16:50 IST | Card and panel borders changed from the light blue `#2596be` to the indigo-leaning blue `#1766d2` in both light and dark mode, as the user asked. This covers the `--edge` colour, the hero's dividers and the posting line borders. Chart bars keep the light blue gradient. 57 of 57 tests pass. | 5 | `public/index.html` |
 
 ---
 
@@ -121,7 +122,7 @@ Only public, documented job-board APIs are used. Rendered pages aren't scraped, 
 
 ## 5. The page
 
-Lead-IQ's layout (left sidebar, Geist Serif headings, Geist text). Since 22 Dec 2026: white-to-very-light-grey gradient backgrounds and `#2596be` edges on cards and their parts.
+Lead-IQ's layout (left sidebar, Geist Serif headings, Geist text). Since 22 Dec 2026: white-to-very-light-grey gradient backgrounds and `#2596be` edges on cards and their parts (`#1766d2` since 26 Dec 2026, in both modes).
 
 - **AI training companies** (`#competitors`; sidebar link "Companies"; until 22 Dec 2026 called Competitors):
   - A chart panel of open tutor and trainer postings by company (one column each, tallest first; click to open), plus totals: companies, open tutor postings, domains, countries. *Until 22 Dec 2026 this showed new postings by week.*
