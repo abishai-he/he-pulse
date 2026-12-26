@@ -240,3 +240,4 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - New LinkedIn sources always go through treg.
 - **Tests:** 66 of 66 pass, with new tests for the methods, the Handshake reader and switching. The run used a separate test server (port 8788, a copy of the database), stopped afterwards.
 - **For the platform:** Direct needs no key. Exa search needs `EXA_API_KEY` on the Worker, which isn't confirmed. LinkedIn needs `TREG_TOKEN`.
+- **17:22 IST:** on the platform, Handshake's postings said "Not fetched yet". Descriptions were fetched only when the model read them, and the live Worker has no `OPENROUTER_API_KEY`. Now descriptions are fetched without the key (the postings stay waiting to be read), and the key in Cloudflare turns on the breakdown. 68 of 68 tests pass, and it was pushed.

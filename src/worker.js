@@ -90,6 +90,31 @@ async function processPending(env, sourceId = null, limit = BATCH) {
   return { done, skipped, failed, pending: left?.n ?? 0 };
 }
 
+// Without a model key, descriptions are still fetched and saved, so they can be opened; the postings stay waiting to be read.
+// Only postings whose description isn't fetched yet are touched (Ashby, Lever and Exa listings come with theirs).
+async function fetchPending(env, sourceId = null, limit = BATCH) {
+  const db = env.DB;
+  const where = "status = 'pending' AND closed_at IS NULL AND content IS NULL" + (sourceId ? ' AND source_id = ?1' : '');
+  const rows = (await (sourceId ? db.prepare(`SELECT * FROM jobs WHERE ${where} ORDER BY posted_at DESC LIMIT ?2`).bind(sourceId, limit) : db.prepare(`SELECT * FROM jobs WHERE ${where} ORDER BY posted_at DESC LIMIT ?1`).bind(limit)).all()).results;
+  const srcs = new Map();
+  let fetched = 0, failed = 0, none = 0;
+  for (const r of rows) {
+    try {
+      if (!srcs.has(r.source_id)) srcs.set(r.source_id, await getSource(env, r.source_id));
+      const src = srcs.get(r.source_id);
+      const text = src ? await fetchJob(src.config, r.ext, env) : null;
+      if (!text) { none++; await db.prepare("UPDATE jobs SET content = '' WHERE id = ?1").bind(r.id).run(); continue; } // nothing to fetch: don't ask again
+      await db.prepare('UPDATE jobs SET content = ?2, content_hash = ?3, error = NULL WHERE id = ?1').bind(r.id, text, await hash(text)).run();
+      fetched++;
+    } catch (e) {
+      failed++;
+      await db.prepare("UPDATE jobs SET status = 'failed', error = ?2 WHERE id = ?1").bind(r.id, String(e?.message || e).slice(0, 300)).run();
+    }
+  }
+  const left = await (sourceId ? db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE ${where}`).bind(sourceId) : db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE ${where}`)).first();
+  return { fetchOnly: true, done: fetched, skipped: none, failed, pending: left?.n ?? 0 };
+}
+
 // Fetches a company's logo from its website and stores it (or records that none was found).
 async function saveLogo(env, id, website) {
   const got = await fetchLogo(website);
@@ -242,7 +267,7 @@ async function api(request, env, url) {
       const q = b?.source_id ? db.prepare("UPDATE jobs SET status = 'pending' WHERE status = 'failed' AND source_id = ?1").bind(clip(b.source_id, 60)) : db.prepare("UPDATE jobs SET status = 'pending' WHERE status = 'failed'");
       await q.run();
     }
-    if (!env.OPENROUTER_API_KEY) return json({ error: 'OPENROUTER_API_KEY is not set on the Worker, so postings can\'t be read yet.' }, 503);
+    if (!env.OPENROUTER_API_KEY) return json(await fetchPending(env, clip(b?.source_id, 60) || null)); // no model key: fetch descriptions only
     return json(await processPending(env, clip(b?.source_id, 60) || null));
   }
   if ((r = p.match(/^\/api\/jobs\/([^/]{1,200})$/)) && m === 'GET') {
@@ -277,7 +302,7 @@ export default {
         .bind(Date.now(), DUE_PER_RUN).all()).results;
       due.unshift(...running);
       for (const s of due) { try { await refreshSource(env, { ...s, config: JSON.parse(s.config) }); } catch { /* recorded on the source */ } }
-      if (env.OPENROUTER_API_KEY) await processPending(env, null, BATCH);
+      if (env.OPENROUTER_API_KEY) await processPending(env, null, BATCH); else await fetchPending(env, null, BATCH);
       // Signals: watches whose 7 days are up (a few per run)
       const dueW = (await env.DB.prepare("SELECT w.*, c.name AS c_name, c.website AS c_website FROM signal_watches w JOIN competitors c ON c.id = w.competitor_id WHERE w.status = 'watching' AND (w.next_check_at IS NULL OR w.next_check_at <= ?1) ORDER BY w.next_check_at LIMIT 8").bind(Date.now()).all()).results;
       for (const w of dueW) await checkWatchNow(env, w, { id: w.competitor_id, name: w.c_name, website: w.c_website });

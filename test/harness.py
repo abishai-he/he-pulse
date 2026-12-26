@@ -636,6 +636,17 @@ def main():
         back = json.loads(sql("SELECT config FROM sources WHERE id = ?", [hsrc['id']], 'all')['results'][0]['config'])
         check('…and back to Direct', back['kind'] == 'handshake' and back['method'] == 'direct', json.dumps(back))
 
+        # ---- no model key: descriptions are still fetched (and can be opened); postings stay waiting to be read
+        sql("UPDATE jobs SET status = 'pending', content = NULL, content_hash = NULL, fields = NULL WHERE source_id = ?", [hsrc['id']], 'run')
+        nf = pg.evaluate(f"""async () => {{ const k = window.__env.OPENROUTER_API_KEY; window.__env.OPENROUTER_API_KEY = '';
+          try {{ const r = await fetch('/api/analyse', {{ method: 'POST', headers: {{ 'content-type': 'application/json' }}, body: JSON.stringify({{ source_id: '{hsrc['id']}' }}) }}); return [r.status, await r.json()]; }}
+          finally {{ window.__env.OPENROUTER_API_KEY = k; }} }}""")
+        hj3 = sql("SELECT status, content FROM jobs WHERE source_id = ?", [hsrc['id']], 'all')['results']
+        check('Without a model key, descriptions are still fetched and saved; the postings stay waiting to be read',
+              nf[0] == 200 and nf[1].get('fetchOnly') and nf[1].get('done') == 2 and nf[1].get('pending') == 0 and all(j['status'] == 'pending' and 'Handshake is seeking' in (j['content'] or '') for j in hj3), json.dumps(nf))
+        r3 = pg.evaluate(f"""async () => (await fetch('/api/analyse', {{ method: 'POST', headers: {{ 'content-type': 'application/json' }}, body: JSON.stringify({{ source_id: '{hsrc['id']}' }}) }})).json()""")
+        check('…and once the key is set they are read', r3.get('done') == 2 and all(j['status'] == 'analysed' for j in sql("SELECT status FROM jobs WHERE source_id = ?", [hsrc['id']], 'all')['results']), json.dumps(r3))
+
         # ---- dark mode toggle: switches the theme, relabels the button, remembers the choice
         pg.evaluate("document.documentElement.dataset.theme = 'light'; localStorage.removeItem('hep-theme')")
         pg.click('#theme')
