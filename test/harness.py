@@ -238,7 +238,7 @@ const html = await (await realFetch('/public/index.html')).text();
 const doc = new DOMParser().parseFromString(html, 'text/html');
 document.head.innerHTML = doc.head.innerHTML.replace(/url\\(\\/fonts\\//g, 'url(/public/fonts/');
 document.body.innerHTML = doc.body.innerHTML;
-const code = doc.querySelector('script').textContent;
+const code = doc.querySelector('body script').textContent;
 const s = document.createElement('script'); s.textContent = code; document.body.appendChild(s);
 window.__booted = true;
 </script></body></html>"""
@@ -538,6 +538,14 @@ def main():
         }""")
         check('Signed-out API is 401, page redirects to sign-in, cross-site is 403, no password is 503', g[0] == 401 and g[1] == 303 and g[2].endswith('/login') and g[3] == 403 and g[4] == 503, str(g))
         check('Sign-in with the right password answers 303 (redirect into the app)', pg.evaluate('window.__loginStatus') == 303)
+        # ---- dark mode toggle: switches the theme, relabels the button, remembers the choice
+        pg.evaluate("document.documentElement.dataset.theme = 'light'; localStorage.removeItem('hep-theme')")
+        pg.click('#theme')
+        th = pg.evaluate("({ t: document.documentElement.dataset.theme, s: localStorage.getItem('hep-theme'), l: document.querySelector('#theme').getAttribute('aria-label'), bg: getComputedStyle(document.body).backgroundColor })")
+        pg.click('#theme')
+        back = pg.evaluate("[document.documentElement.dataset.theme, localStorage.getItem('hep-theme')]")
+        check('Dark mode toggle switches the theme, relabels the button and remembers the choice',
+              th['t'] == 'dark' and th['s'] == 'dark' and th['l'] == 'Switch to light mode' and th['bg'] != 'rgb(255, 255, 255)' and back == ['light', 'light'], f"{th} {back}")
         check('No errors in the page', not errors, '; '.join(errors[:3]))
         b.close()
     failed = [n for n, ok in results if not ok]

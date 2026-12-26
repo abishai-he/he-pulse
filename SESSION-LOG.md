@@ -215,3 +215,11 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - LinkedIn pages were found for all 8, but not added as sources.
 - **Keys:** the live Worker is missing `OPENROUTER_API_KEY` (no breakdowns), and probably `TREG_TOKEN` (LinkedIn and Signals). The user is wiring both up.
 - **Lead-IQ spec:** section 30 records the live treg test of one LinkedIn profile ($0.00435, 20.4 s, ~7,000–9,000 tokens), and the profile JSON is saved in `/Users/abishai/Claude/`.
+
+## 14. Dark mode (26 Dec 2026, 16:40 IST)
+
+- **Asked:** a dark mode toggle.
+- **Built:** a moon or sun button in the top bar. It remembers the choice in the browser and otherwise follows the device setting, with no white flash on load. Dark navy backgrounds, the same layout and `#2596be` edges. Logos sit on a small white tile.
+- **Test fix:** the harness took the page's first `<script>`, which is now the theme script in `<head>`. It now takes the `<body>` script. A toggle test was added: 57 of 57 pass.
+- Checked on the local server: the home page, Postings with a posting open, and a company page, in both themes, with no page errors.
+- **Not yet pushed** (pushing to `main` redeploys the live app).
