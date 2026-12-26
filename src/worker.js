@@ -9,6 +9,7 @@ import { ensure, loadState, getSource, saveListing, sourceFailed, hash, addDefau
 import { checkWatch, checkWatchNow, KINDS, SignalError } from './signals.js';
 import { fetchLogo } from './logo.js';
 
+const PARALLEL = 5, BUDGET_MS = 25000; // postings read at once, and no new one started after 25 s in a request
 const BATCH = 10; // postings read per request: each is up to 2 outgoing calls (description + model), inside the free plan's 50
 const DUE_PER_RUN = 2; // sources refreshed per scheduled run
 
@@ -59,11 +60,14 @@ async function processPending(env, sourceId = null, limit = BATCH, ids = null) {
   const rows = (await q.all()).results;
   const srcs = new Map();
   let done = 0, failed = 0, skipped = 0;
-  for (const r of rows) {
+  // 5 postings at a time; no new one is started after BUDGET_MS, so a request returns promptly and the rest stay waiting.
+  const t0 = Date.now(), queue = [...rows];
+  const worker = async () => { while (queue.length && Date.now() - t0 < BUDGET_MS) await readOne(queue.shift()); };
+  const readOne = async (r) => {
     try {
-      if (!srcs.has(r.source_id)) srcs.set(r.source_id, await getSource(env, r.source_id));
-      const src = srcs.get(r.source_id);
-      if (!src) { await db.prepare('DELETE FROM jobs WHERE id = ?1').bind(r.id).run(); continue; }
+      if (!srcs.has(r.source_id)) srcs.set(r.source_id, getSource(env, r.source_id));
+      const src = await srcs.get(r.source_id);
+      if (!src) { await db.prepare('DELETE FROM jobs WHERE id = ?1').bind(r.id).run(); return; }
       let content = r.content, h = r.content_hash;
       // Greenhouse and LinkedIn-through-treg descriptions are fetched per posting; LinkedIn-through-Apify ones came with the listing
       const fresh = src.config.kind === 'linkedin' && r.content ? null : await fetchJob(src.config, r.ext, env);
@@ -71,7 +75,7 @@ async function processPending(env, sourceId = null, limit = BATCH, ids = null) {
         const nh = await hash(fresh);
         if (nh === h && r.fields) { // same description as last time: keep the fields
           await db.prepare("UPDATE jobs SET status = 'analysed', error = NULL WHERE id = ?1").bind(r.id).run();
-          skipped++; continue;
+          skipped++; return;
         }
         content = fresh; h = nh;
       }
@@ -85,8 +89,9 @@ async function processPending(env, sourceId = null, limit = BATCH, ids = null) {
       failed++;
       await db.prepare("UPDATE jobs SET status = 'failed', error = ?2 WHERE id = ?1").bind(r.id, String(e?.message || e).slice(0, 300)).run();
     }
-  }
-  if (ids) return { done, skipped, failed, pending: 0 };
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, rows.length) }, worker));
+  if (ids) return { done, skipped, failed, pending: queue.length, left: queue.map((r) => r.id) };
   const left = sourceId
     ? await db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status = 'pending' AND closed_at IS NULL AND source_id = ?1").bind(sourceId).first()
     : await db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status = 'pending' AND closed_at IS NULL").first();

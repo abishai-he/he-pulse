@@ -77,12 +77,22 @@ const parseJSON = (t) => {
   return JSON.parse(x);
 };
 
+// gpt-oss is a reasoning model: low effort is plenty for filling in fields and much faster. Each call gets CHAT_MS, so one
+// stuck reply fails that posting (it can be retried) instead of holding up the rest.
+const CHAT_MS = 75000;
 async function chat(env, messages, temperature, maxTokens = 3000) {
-  const res = await fetch(URL_, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, 'content-type': 'application/json', 'x-title': 'HE Pulse' },
-    body: JSON.stringify({ model: env.MODEL || MODEL, messages, temperature, max_tokens: maxTokens, response_format: { type: 'json_object' }, provider: { data_collection: 'deny' } }),
-  });
+  let res;
+  try {
+    res = await fetch(URL_, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, 'content-type': 'application/json', 'x-title': 'HE Pulse' },
+      body: JSON.stringify({ model: env.MODEL || MODEL, messages, temperature, max_tokens: maxTokens, reasoning: { effort: 'low' }, response_format: { type: 'json_object' }, provider: { data_collection: 'deny' } }),
+      signal: AbortSignal.timeout(CHAT_MS),
+    });
+  } catch (e) {
+    if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw new Error(`The model didn't answer within ${CHAT_MS / 1000} seconds. Try again.`);
+    throw e;
+  }
   let j = null;
   try { j = await res.json(); } catch {}
   if (!res.ok || j?.error) throw new Error(`OpenRouter ${res.status}: ${j?.error?.message || res.statusText || 'request failed'}`.slice(0, 300));

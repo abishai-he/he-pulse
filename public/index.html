@@ -232,7 +232,9 @@ const DAY = 864e5;
 
 // ---------- data
 async function call(path, opts = {}) {
-  const res = await fetch(path, { method: opts.method || 'GET', headers: opts.body ? { 'content-type': 'application/json' } : {}, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  let res;
+  try { res = await fetch(path, { method: opts.method || 'GET', headers: opts.body ? { 'content-type': 'application/json' } : {}, body: opts.body ? JSON.stringify(opts.body) : undefined, signal: opts.timeout ? AbortSignal.timeout(opts.timeout) : undefined }); }
+  catch (e) { if (e?.name === 'TimeoutError') throw new Error('The server took too long to answer. Try again: what was finished is saved.'); throw e; }
   if (res.status === 401) { location.href = '/login'; throw new Error('Sign in first.'); }
   let j = null; try { j = await res.json(); } catch {}
   if (!res.ok) throw new Error(j?.error || `Request failed (${res.status})`);
@@ -679,7 +681,7 @@ async function readAll(sid) {
   let left = start, done = 0, guard = 0;
   while (left > 0 && guard++ < 60) {
     S.busy[sid] = { text: `${S.ready ? 'Reading' : 'Fetching'} ${done}/${start}`, pct: start ? 10 + (done / start) * 90 : 50 }; render();
-    const r = await call('/api/analyse', { method: 'POST', body: { source_id: sid } });
+    const r = await call('/api/analyse', { method: 'POST', body: { source_id: sid }, timeout: 150000 });
     done += r.done + r.skipped + r.failed;
     if (r.pending >= left && r.done + r.skipped + r.failed === 0) break;
     left = r.pending;
@@ -713,10 +715,16 @@ async function bulkRead() {
   if (!ids.length || S.busy.bulk) return;
   let done = 0, skipped = 0, failed = 0;
   try {
-    for (let i = 0; i < ids.length; i += 10) {
-      S.busy.bulk = { text: `${S.ready ? 'Reading' : 'Fetching'} ${i}/${ids.length}`, pct: 5 + (i / ids.length) * 95 }; render();
-      const r = await call('/api/analyse', { method: 'POST', body: { job_ids: ids.slice(i, i + 10) } });
+    const queue = [...ids];
+    let guard = 0;
+    while (queue.length && guard++ < 200) {
+      const n = done + skipped + failed;
+      S.busy.bulk = { text: `${S.ready ? 'Reading' : 'Fetching'} ${n}/${ids.length}`, pct: 5 + (n / ids.length) * 95 }; render();
+      const chunk = queue.splice(0, 5);
+      const r = await call('/api/analyse', { method: 'POST', body: { job_ids: chunk }, timeout: 150000 });
       done += r.done; skipped += r.skipped; failed += r.failed;
+      if (r.left?.length) queue.unshift(...r.left); // not started before the server's time ran out
+      if (!r.done && !r.skipped && !r.failed) break;
     }
     S.sel.clear();
     toast(`${done} ${S.ready ? 'read' : 'fetched'}${skipped ? ` · ${skipped} unchanged` : ''}${failed ? ` · ${failed} couldn't be read` : ''}`);

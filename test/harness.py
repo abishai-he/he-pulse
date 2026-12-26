@@ -210,6 +210,7 @@ def route_out(route):
                    {'url': 'https://joinhandshake.com/blog/ai-fellows', 'title': 'Blog', 'text': 'not a posting'}]
         return route.fulfill(status=200, content_type='application/json', body=json.dumps({'results': res, 'costDollars': {'total': 0.03}}))
     if url.startswith('https://openrouter.ai/'):
+        CALLS.setdefault('reasoning', set()).add(json.dumps(json.loads(route.request.post_data).get('reasoning')))
         return route.fulfill(status=200, content_type='application/json', body=json.dumps(fake_model(json.loads(route.request.post_data))))
     if any(h in url for h in ('boards-api.greenhouse.io', 'api.ashbyhq.com', 'api.lever.co')):
         CALLS['boards'].append(url)
@@ -673,6 +674,21 @@ def main():
         tidy = pg.evaluate('''async () => (await import('/src/boards.js')).handshakeTidy("Employers\\nJob seekers\\nLog in\\nSign up\\nLog in\\nPhysics Expert\\nApply now\\nUp to $75/hr\\nPh.D's\\n,\\nPostdocs\\nOverview\\nEvaluate physics answers.\\nSee our Help Center article\\nfor more information.\\nThe application process\\nSign up and create an account\\n©2026 Handshake")''')
         check('Handshake tidy, on a whole page\'s text: menu, sign-in, apply, sign-up steps and footer removed, the opportunity kept',
               tidy == "Physics Expert\nUp to $75/hr\nPh.D's, Postdocs\nOverview\nEvaluate physics answers.\nSee our Help Center article for more information.", repr(tidy))
+
+        check('Model requests ask for low reasoning effort (faster replies)', CALLS.get('reasoning') == {json.dumps({'effort': 'low'})}, str(CALLS.get('reasoning')))
+        # bulk read of more postings than one request: sent 5 at a time, the counter moves, everything is read
+        ids_all = [r['id'] for r in sql("SELECT id FROM jobs WHERE status = 'analysed' AND closed_at IS NULL ORDER BY id LIMIT 12", [], 'all')['results']]
+        sql(f"UPDATE jobs SET content_hash = 'stale' WHERE id IN ({','.join('?' * len(ids_all))})", ids_all, 'run')
+        pg.goto(ORIGIN + '/#postings'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#main .bulk')
+        if pg.locator('#main [data-f=role]').is_checked(): pg.locator('#main [data-f=role]').uncheck()
+        pg.evaluate("(ids) => { ids.forEach((id) => S.sel.add(id)); render(); }", ids_all)
+        pg.evaluate("""() => { window.__sent = []; const f = window.fetch; window.fetch = (u, o = {}) => { if (String(u).endsWith('/api/analyse')) window.__sent.push((JSON.parse(o.body || '{}').job_ids || []).length); return f(u, o); }; }""")
+        pg.click('#main [data-act=bulkread]')
+        pg.wait_for_function("() => !document.querySelector('[data-act=bulkread]').innerText.includes('Reading')", timeout=120000)
+        pg.wait_for_timeout(300)
+        sent = pg.evaluate('window.__sent')
+        st = sql(f"SELECT status FROM jobs WHERE id IN ({','.join('?' * len(ids_all))})", ids_all, 'all')['results']
+        check('Bulk read of more postings than one request: sent 5 at a time, all read', len(ids_all) > 5 and all(x['status'] == 'analysed' for x in st) and sent and max(sent) <= 5 and sum(sent) >= len(ids_all), json.dumps([len(ids_all), sent, [x['status'] for x in st]]))
 
         # ---- dark mode toggle: switches the theme, relabels the button, remembers the choice
         pg.evaluate("document.documentElement.dataset.theme = 'light'; localStorage.removeItem('hep-theme')")
