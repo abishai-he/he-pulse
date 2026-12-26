@@ -2,7 +2,7 @@
 
 Started 21 December 2026. HE Pulse tracks competitors' hiring of AI data trainers and tutors. You give it a job-board link for a competitor. It reads every posting, breaks each one down by domain, skills, experience, education, location and specific requirements, lists the postings newest first, and reads the board again every 7 days. It's built like Lead-IQ's Monitor, and Lead-IQ's Accounts become Competitors.
 
-Folder: `/Users/abishai/he-pulse/`. Repo: `https://github.com/abishai-he/he-pulse` (public). Not deployed yet.
+Folder: `/Users/abishai/he-pulse/`. **Milestones: section 10.** Repo: `https://github.com/abishai-he/he-pulse` (public). Not deployed yet.
 
 ## Change log
 
@@ -33,6 +33,7 @@ Times are India Standard Time (IST).
 | 21 | 22 Dec 2026, 22:19 IST | **Company logos** fetched automatically from each company's website (`src/logo.js`): the icons its home page declares (apple-touch-icon and icon links, by size), then `/apple-touch-icon.png` and `/favicon.ico`, plus Google's public favicon service (which also covers sites that refuse automated requests, such as mercor.com); the largest image wins, ties going to the site's own. Stored with the company as a small data URL (new `logo`, `logo_checked_at` columns, added automatically to existing databases). Fetched when a company is added; companies without one get it on the next page load (tried once); `POST /api/competitors/:id/logo` fetches again. Tiles show the stored logo, otherwise the first letter. Checked live: SpaceX's white X on black (its own icon) and Mercor's purple M (Google's 128 px). Also: the sidebar now says "treg connected (LinkedIn, Signals)" instead of a stale Apify warning. 56 tests pass. | 5, 6 | `src/logo.js` (new), `src/worker.js`, `src/db.js`, `public/index.html`, `test/harness.py` |
 | 22 | 22 Dec 2026, 22:23 IST | Logos have no backgrounds (user's request): logo tiles have no fill or border, and a logo whose four corners are one solid colour has that colour made transparent in the page (canvas, once per page load). The fade follows each pixel's distance from the background, scaled to the logo's contrast; a light mark, or any mark on a dark square, is drawn in the page's ink so it stays visible; a cut-out mark keeps its shape. SpaceX's white X on black now shows as a dark X; Mercor's M is unchanged. | 5 | `public/index.html` |
 | 23 | 22 Dec 2026, 22:25 IST | **SpaceXSI postings backfilled in the live database** from SpaceX's public Greenhouse boards (no treg, as asked): all 13 had no description or breakdown, because the Worker has no model key. Greenhouse now lists 9 tutor postings (Irish and Maltese: US, UK, Canada, Australia; Irish also Ireland); the 4 Icelandic roles were taken down and are marked "No longer listed". The 9 got their full descriptions and breakdowns, read with exact rules from their shared template (language and CEFR levels, country, 6-month temporary contract, schedule, hours, no visa sponsorship, required and preferred skills, specifics), recorded as "rules on SpaceX's posting text (backfill)". New script `test/backfill_spacex.py` (re-runnable; `--d1` or `--sqlite`). | 2, 4 | `test/backfill_spacex.py` (new); live database |
+| 24 | 26 Dec 2026, 16:07 IST | **Two milestones set by the user.** Milestone 1: coverage of many more AI data companies (the user will share the names). Milestone 2: granular, up-to-date intel on what is going on at each company, from social media first: a "what's new" summary of recent posts and news, like Grok's summaries of recent X activity. See section 10. Milestone 2's summary is the first place HE Pulse writes text of its own, so every line must cite its sources. | 10 | Spec only |
 
 ---
 
@@ -269,3 +270,49 @@ Each company has watches. Each is checked every 7 days by the hourly schedule (8
 
 - **`signal_watches`:** company, kind, target, label, status, last and next check, last error, count found, and the last copy of a website page.
 - **`signals`:** company, watch, kind, type, title, text, link, author, published date, and when it was found.
+
+## 10. Milestones (set 26 Dec 2026, 16:07 IST)
+
+### Milestone 1: coverage of more AI data companies
+
+**Goal:** every AI data and expert-network company that matters is in HE Pulse, with its jobs and its signals. The user will share the list of names.
+
+For each company:
+1. **Company:** name and website (the logo is fetched automatically).
+2. **Jobs source,** the best one available, in this order:
+   - a public job board (Greenhouse, Ashby or Lever);
+   - its LinkedIn company page, through treg (about $0.01 per check, plus $0.001 per new job);
+   - for expert marketplaces without either, Exa's search index.
+3. **Signals:** news, papers and funding are added automatically. Add the company's LinkedIn page posts, and its key people's LinkedIn and X accounts.
+4. **Backfill:** current jobs and recent signals loaded at once, as for Mercor (`test/backfill_mercor.py`) and SpaceXSI (`test/backfill_spacex.py`).
+
+- **Done when:** every company on the list shows jobs (with breakdowns) and signals in the live app, and its weekly checks run without errors.
+- **Cost to watch:** treg at about $0.15 per company's first backfill (most of it job descriptions), then about $0.03 per company per week. The $1 credit ($0.84 left on 22 Dec) covers about 5 backfills, so a top-up (from $10) will be needed.
+- **Needs:** `TREG_TOKEN` and `OPENROUTER_API_KEY` on the Worker; the user's list of companies.
+
+### Milestone 2: granular intel from social media, as a recent-news summary
+
+**Goal:** for each company, a short, current picture of what is going on, built mainly from social media: what the company and its founders and leaders post on X and LinkedIn, plus news. Like Grok's summaries of recent X activity. One glance shows what changed this week.
+
+**What it should show**, per company, refreshed at least weekly (daily if wanted):
+- **"What's new" summary:** 5–10 bullets covering launches, lab partnerships, funding, hiring pushes, incidents, events and benchmarks. Each bullet cites the posts and articles it comes from, with links and dates.
+- **Feed underneath:** the posts and articles themselves, newest first (the existing Signals feed).
+- **Across companies:** a combined summary on the home page ("this week across AI data companies").
+- **Filters:** last 7 or 30 days; by type.
+
+**How (to decide):**
+- **Inputs, mostly built:**
+  - X posts of the company account and its key people: treg `treg.x.user.posts`, about $0.0003 a call.
+  - LinkedIn posts of the company page and its key people: treg, about $0.0002–$0.001.
+  - News, papers, funding.
+  - Still needed: an **X search** (posts *about* the company, not only by it), and possibly replies and engagement counts. treg's catalog to be checked for X search endpoints.
+- **Summary options:**
+  - **Our own model:** the model on OpenRouter writes the summary from the signals HE Pulse already stores. Cheap and fully cited, but only as complete as the inputs.
+  - **Grok:** xAI's API with live X search. Grok reads X directly, so it would also catch posts by others about the company; available directly or possibly through OpenRouter. Needs an xAI key; cost and citation quality to be tested.
+  - **Both:** Grok for the X picture, our model for news and LinkedIn, merged.
+- **Rule change:** HE Pulse has so far shown only sourced evidence and written nothing itself (section 1). The summary is new text, so:
+  - every bullet must link the items it summarises;
+  - nothing goes in that the sources don't say;
+  - the raw feed stays visible underneath.
+- **Done when:** every company page opens with a dated, cited "What's new" summary, the home page has the combined one, and spot checks find no bullet without a source.
+- **Needs:** key people's X and LinkedIn accounts per company (the user, or found through treg people search), and a decision on Grok vs our model after a test on 2–3 companies.
