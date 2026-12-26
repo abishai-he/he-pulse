@@ -321,7 +321,7 @@ async function listExaBoard(src, env) {
     for (const r of j?.results || []) {
       const ext = exaExt(src, String(r.url || ''));
       if (!ext || byId.has(ext) || !r.text) continue;
-      const text = clean(r.text);
+      const text = src.from === 'handshake' ? handshakeTidy(r.text) : clean(r.text);
       byId.set(ext, {
         ext, title: String(r.title || '').replace(/\s+[|–—]\s+[^|–—]{1,40}$/, '').trim() || ext, url: r.url,
         location: null, posted_at: iso(r.publishedDate), updated: `h:${await sha(text)}`,
@@ -362,12 +362,26 @@ async function listHandshake() {
   if (!list.length) throw new BoardError('Handshake\'s opportunities page listed nothing HE Pulse could read: its layout may have changed.', 502);
   return list;
 }
-// One opportunity's page → its description: from the title (the line before the first "Apply now") to "The application process".
+// One opportunity's page → its description: from the title (the line before the first "Apply now") to "The application process",
+// then without the site's own menu, sign-in, apply and footer lines wherever they appear (handshakeTidy).
 export function handshakeText(html) {
   const t = clean(toText(String(html).replace(/<head[\s\S]*?<\/head>/i, '').replace(/<(nav|footer)[\s\S]*?<\/\1>/gi, '')));
-  const a = t.indexOf('\nApply now\n'), z = t.indexOf('The application process');
-  const s = a > 0 ? t.lastIndexOf('\n', a - 1) + 1 : 0;
-  return clean(t.slice(s, z > s ? z : undefined).replace(/^Apply now$/gm, '').replace(/\n+,\n+/g, ', '));
+  const a = t.indexOf('\nApply now\n');
+  return handshakeTidy(a > 0 ? t.slice(t.lastIndexOf('\n', a - 1) + 1) : t);
+}
+// Handshake's site text that isn't part of an opportunity: menus, sign-in and sign-up, apply buttons, the sign-up steps, the footer.
+const HS_SITE = new Set(['employers', 'job seekers', 'career centers', 'ai skills', 'handshake ai', 'enterprise ai', 'research', 'log in', 'login', 'sign in', 'sign up',
+  'sign up for free', 'apply', 'apply now', 'students', "who's hiring", 'career tips', 'fellowship program', 'opportunities', 'legal', 'help center', 'pricing',
+  'request a demo', 'request demo', 'marketing toolkit', 'security', 'company', 'about', 'join us', 'press', 'blog', 'support', 'careers help center', 'contact',
+  'legal hub', 'your privacy choices', 'privacy policy', 'accessibility', 'terms of service', 'menu', 'skip to content', 'the career network', 'for the ai economy',
+  'build with others just like you', 'start working and earning', 'sign up and create an account', 'verify your identity',
+  'join and onboard into relevant projects', 'back to opportunities', 'share']);
+export function handshakeTidy(text) {
+  let t = String(text);
+  const z = t.search(/\n(The application process|The career network)\b/);
+  if (z > 0) t = t.slice(0, z);
+  t = t.split('\n').filter((l) => { const k = l.trim().toLowerCase().replace(/[’`]/g, "'"); return !HS_SITE.has(k) && !/^©/.test(k) && !/^(log in|sign in|sign up)\b.{0,20}$/.test(k); }).join('\n');
+  return clean(t.replace(/\n+,\n+/g, ', ').replace(/(See our Help Center article)\s*\n+\s*(for more information)/, '$1 $2'));
 }
 
 const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].slice(0, 10).map((b) => b.toString(16).padStart(2, '0')).join('');

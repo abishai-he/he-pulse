@@ -49,9 +49,11 @@ async function refreshSource(env, src) {
 
 // Reads up to BATCH pending postings (optionally for one source): fetches the description if needed, skips the model
 // when the description is unchanged since it was last read, and saves the fields.
-async function processPending(env, sourceId = null, limit = BATCH) {
+async function processPending(env, sourceId = null, limit = BATCH, ids = null) {
   const db = env.DB;
-  const q = sourceId
+  const ph = ids ? ids.map((_, i) => `?${i + 1}`).join(', ') : '';
+  const q = ids ? db.prepare(`SELECT * FROM jobs WHERE status = 'pending' AND id IN (${ph})`).bind(...ids)
+    : sourceId
     ? db.prepare("SELECT * FROM jobs WHERE status = 'pending' AND closed_at IS NULL AND source_id = ?1 ORDER BY posted_at DESC LIMIT ?2").bind(sourceId, limit)
     : db.prepare("SELECT * FROM jobs WHERE status = 'pending' AND closed_at IS NULL ORDER BY posted_at DESC LIMIT ?1").bind(limit);
   const rows = (await q.all()).results;
@@ -84,6 +86,7 @@ async function processPending(env, sourceId = null, limit = BATCH) {
       await db.prepare("UPDATE jobs SET status = 'failed', error = ?2 WHERE id = ?1").bind(r.id, String(e?.message || e).slice(0, 300)).run();
     }
   }
+  if (ids) return { done, skipped, failed, pending: 0 };
   const left = sourceId
     ? await db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status = 'pending' AND closed_at IS NULL AND source_id = ?1").bind(sourceId).first()
     : await db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status = 'pending' AND closed_at IS NULL").first();
@@ -92,10 +95,11 @@ async function processPending(env, sourceId = null, limit = BATCH) {
 
 // Without a model key, descriptions are still fetched and saved, so they can be opened; the postings stay waiting to be read.
 // Only postings whose description isn't fetched yet are touched (Ashby, Lever and Exa listings come with theirs).
-async function fetchPending(env, sourceId = null, limit = BATCH) {
+async function fetchPending(env, sourceId = null, limit = BATCH, ids = null) {
   const db = env.DB;
   const where = "status = 'pending' AND closed_at IS NULL AND content IS NULL" + (sourceId ? ' AND source_id = ?1' : '');
-  const rows = (await (sourceId ? db.prepare(`SELECT * FROM jobs WHERE ${where} ORDER BY posted_at DESC LIMIT ?2`).bind(sourceId, limit) : db.prepare(`SELECT * FROM jobs WHERE ${where} ORDER BY posted_at DESC LIMIT ?1`).bind(limit)).all()).results;
+  const rows = ids ? (await db.prepare(`SELECT * FROM jobs WHERE id IN (${ids.map((_, i) => `?${i + 1}`).join(', ')})`).bind(...ids).all()).results // chosen postings: fetched again
+    : (await (sourceId ? db.prepare(`SELECT * FROM jobs WHERE ${where} ORDER BY posted_at DESC LIMIT ?2`).bind(sourceId, limit) : db.prepare(`SELECT * FROM jobs WHERE ${where} ORDER BY posted_at DESC LIMIT ?1`).bind(limit)).all()).results;
   const srcs = new Map();
   let fetched = 0, failed = 0, none = 0;
   for (const r of rows) {
@@ -103,7 +107,7 @@ async function fetchPending(env, sourceId = null, limit = BATCH) {
       if (!srcs.has(r.source_id)) srcs.set(r.source_id, await getSource(env, r.source_id));
       const src = srcs.get(r.source_id);
       const text = src ? await fetchJob(src.config, r.ext, env) : null;
-      if (!text) { none++; await db.prepare("UPDATE jobs SET content = '' WHERE id = ?1").bind(r.id).run(); continue; } // nothing to fetch: don't ask again
+      if (!text) { none++; if (!r.content) await db.prepare("UPDATE jobs SET content = '' WHERE id = ?1").bind(r.id).run(); continue; } // nothing to fetch (the listing carries it): don't ask again
       await db.prepare('UPDATE jobs SET content = ?2, content_hash = ?3, error = NULL WHERE id = ?1').bind(r.id, text, await hash(text)).run();
       fetched++;
     } catch (e) {
@@ -111,6 +115,7 @@ async function fetchPending(env, sourceId = null, limit = BATCH) {
       await db.prepare("UPDATE jobs SET status = 'failed', error = ?2 WHERE id = ?1").bind(r.id, String(e?.message || e).slice(0, 300)).run();
     }
   }
+  if (ids) return { fetchOnly: true, done: fetched, skipped: none, failed, pending: 0 };
   const left = await (sourceId ? db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE ${where}`).bind(sourceId) : db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE ${where}`)).first();
   return { fetchOnly: true, done: fetched, skipped: none, failed, pending: left?.n ?? 0 };
 }
@@ -266,6 +271,13 @@ async function api(request, env, url) {
     if (b?.retryFailed) {
       const q = b?.source_id ? db.prepare("UPDATE jobs SET status = 'pending' WHERE status = 'failed' AND source_id = ?1").bind(clip(b.source_id, 60)) : db.prepare("UPDATE jobs SET status = 'pending' WHERE status = 'failed'");
       await q.run();
+    }
+    if (b?.job_ids !== undefined) {
+      // Bulk read (the postings' checkboxes): these postings are fetched again and read, up to BATCH a call.
+      const ids = Array.isArray(b.job_ids) ? [...new Set(b.job_ids.filter((x) => typeof x === 'string' && x.length <= 200))] : [];
+      if (!ids.length || ids.length > BATCH) throw new BoardError(`Send 1 to ${BATCH} posting ids at a time.`);
+      await db.prepare(`UPDATE jobs SET status = 'pending', error = NULL WHERE id IN (${ids.map((_, i) => `?${i + 1}`).join(', ')})`).bind(...ids).run();
+      return json(env.OPENROUTER_API_KEY ? await processPending(env, null, BATCH, ids) : await fetchPending(env, null, BATCH, ids));
     }
     if (!env.OPENROUTER_API_KEY) return json(await fetchPending(env, clip(b?.source_id, 60) || null)); // no model key: fetch descriptions only
     return json(await processPending(env, clip(b?.source_id, 60) || null));

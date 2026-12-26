@@ -120,14 +120,17 @@ input:focus,select:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 
 .filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .filters label{display:inline-flex;gap:8px;align-items:center;font-size:14px;color:var(--mut)}
 .pl{display:grid}
-.po{border-top:1px solid var(--line)}.po:first-child{border-top:0}
+.po{border-top:1px solid var(--line);display:grid;grid-template-columns:40px minmax(0,1fr)}.po:first-child{border-top:0}.po>.det{grid-column:1/-1}
+.po .pk{display:flex;justify-content:flex-end;padding:16px 0 0 4px;cursor:pointer}.po .pk input,.bulk input{width:16px;height:16px;accent-color:var(--blue);cursor:pointer;margin:0}
+.po.sel{background:color-mix(in srgb,var(--blue) 7%,transparent)}
+.bulk{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;margin:0 0 10px;min-height:34px}.bulk label{display:inline-flex;gap:8px;align-items:center;font-size:14px;color:var(--mut);cursor:pointer}
 .po>button{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:6px 16px;padding:14px 20px;cursor:pointer;align-items:start}
 .po>button:hover{background:#f8fbff}.po>button:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .po .dt{font-size:13.5px;color:var(--mut);font-variant-numeric:tabular-nums;padding-top:2px}
 .po .tt{font-weight:600}.po .sl{font-size:14px;color:#3b4a64;margin-top:3px}
 .po .tg{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:340px}
 .po.closed .tt{color:var(--mut);text-decoration:line-through;text-decoration-color:#9aa8bd}
-.det{padding:4px 20px 20px 132px;display:grid;gap:14px;overflow:hidden}
+.det{padding:4px 20px 20px 172px;display:grid;gap:14px;overflow:hidden}
 .det.open{animation:dd .18s ease-out}@keyframes dd{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.det.open{animation:none}}
 .det dl{display:grid;grid-template-columns:160px minmax(0,1fr);gap:8px 18px;margin:0;font-size:14px}.det dt{color:var(--mut)}.det dd{margin:0;display:flex;flex-wrap:wrap;gap:6px}
@@ -223,7 +226,7 @@ td.act{text-align:right;white-space:nowrap}td.act .acts{display:flex;flex-wrap:w
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const S = { competitors: [], sources: [], jobs: [], watches: [], signals: [], kinds: {}, ready: false, db: null, error: null, open: new Set(), filt: {}, busy: {} };
+const S = { competitors: [], sources: [], jobs: [], watches: [], signals: [], kinds: {}, ready: false, db: null, error: null, open: new Set(), filt: {}, busy: {}, sel: new Set(), shown: {} };
 const DATA_KINDS = ['AI tutor or trainer', 'Annotator or labeler', 'Expert reviewer or rater'];
 const DAY = 864e5;
 
@@ -349,7 +352,11 @@ function render() {
   else if (h === 'signals') { route = 'signals'; html = pageSignals(); crumb = 'Signals'; }
   else if (h === 'sources') { html = pageSources(); crumb = 'Sources'; }
   else { route = 'competitors'; html = pageCompetitors(); crumb = 'AI training companies'; }
+  const af = document.activeElement?.dataset || {}; // keep focus on a ticked checkbox across the re-render
+  const refocus = af.sel ? `[data-sel="${CSS.escape(af.sel)}"]` : af.selall ? `[data-selall="${CSS.escape(af.selall)}"]` : null;
   $('#main').innerHTML = html;
+  $('#main').querySelectorAll('[data-mixed]').forEach((x) => (x.indeterminate = true));
+  if (refocus) $('#main').querySelector(refocus)?.focus();
   $('#crumb').innerHTML = crumb;
   nav(route);
 }
@@ -491,7 +498,20 @@ function postingList(jobs, { cid = null } = {}) {
       <label><input type="checkbox" data-f="closed" data-k="${esc(key)}"${f.closed ? ' checked' : ''}> Show no longer listed</label>
       <span class="note" style="margin-left:auto">${list.length} posting${list.length === 1 ? '' : 's'}</span>
     </div>
+    ${bulkBar(key, list)}
     <div class="card pl">${list.length ? list.map((j) => postingRow(j, !cid)).join('') : '<p class="empty">No postings match.</p>'}</div>`;
+}
+// Bulk read: tick postings (or all shown), then read them together. They're fetched again and read by the model
+// (without a model key, only fetched); a posting whose description hasn't changed keeps its breakdown.
+function bulkBar(key, list) {
+  S.shown[key] = list.map((j) => j.id);
+  const n = list.filter((j) => S.sel.has(j.id)).length, all = list.length > 0 && n === list.length, busy = S.busy.bulk;
+  const waiting = list.filter((j) => j.status !== 'analysed').length;
+  return `<div class="bulk"><label><input type="checkbox" data-selall="${esc(key)}"${all ? ' checked' : ''}${n && !all ? ' data-mixed' : ''}${list.length ? '' : ' disabled'}> Select all ${list.length} shown</label>
+    ${waiting ? `<button type="button" class="btn sm ghost" data-act="selwait" data-id="${esc(key)}">Select the ${waiting} not read</button>` : ''}
+    <button type="button" class="btn sm p" data-act="bulkread"${n && !busy ? '' : ' disabled'}>${busy ? esc(busy.text) : `${S.ready ? 'Read' : 'Fetch'} selected${n ? ` (${n})` : ''}`}${busy ? `<i class="pg" style="width:${busy.pct || 5}%"></i>` : ''}</button>
+    ${n ? `<button type="button" class="btn sm ghost" data-act="selnone">Clear</button>` : ''}
+    ${S.ready ? '' : '<span class="note">No model key on the Worker: descriptions are fetched, not broken down.</span>'}</div>`;
 }
 function postingRow(j, showComp) {
   const f = j.fields, c = comp(j.competitor_id), isOpen = S.open.has(j.id);
@@ -504,7 +524,7 @@ function postingRow(j, showComp) {
   if (f && !DATA_KINDS.includes(f.role_kind)) tags.push(`<span class="chip">${esc(f.role_kind)}</span>`);
   const sub = f?.spec_line || [j.location, f?.subdomain].filter(Boolean).join(' · ') || j.location || '';
   const seen = j.meta?.Date === 'First seen by HE Pulse';
-  return `<div class="po${j.closed_at ? ' closed' : ''}"><button aria-expanded="${isOpen}" data-open="${esc(j.id)}"><span class="dt"${seen ? ' title="The listing shows no date: this is when HE Pulse first saw it"' : ''}>${esc(fmt(j.posted_at))}${seen ? '<br><small>first seen</small>' : ''}</span><span><span class="tt">${esc(j.title)}</span><span class="sl" style="display:block">${esc(sub)}</span></span><span class="tg">${tags.join('')}</span></button>${isOpen ? detail(j) : ''}</div>`;
+  return `<div class="po${j.closed_at ? ' closed' : ''}${S.sel.has(j.id) ? ' sel' : ''}"><label class="pk"><input type="checkbox" data-sel="${esc(j.id)}"${S.sel.has(j.id) ? ' checked' : ''} aria-label="Select ${esc(j.title)}"></label><button aria-expanded="${isOpen}" data-open="${esc(j.id)}"><span class="dt"${seen ? ' title="The listing shows no date: this is when HE Pulse first saw it"' : ''}>${esc(fmt(j.posted_at))}${seen ? '<br><small>first seen</small>' : ''}</span><span><span class="tt">${esc(j.title)}</span><span class="sl" style="display:block">${esc(sub)}</span></span><span class="tg">${tags.join('')}</span></button>${isOpen ? detail(j) : ''}</div>`;
 }
 function detail(j) {
   const f = j.fields, rows = [];
@@ -688,6 +708,21 @@ async function refreshRunning(sid, first) {
     toast(`${r.found} LinkedIn postings found · ${r.added} new${read ? ` · ${read} ${S.ready ? 'read' : 'descriptions fetched'}` : ''}`);
   } catch (e) { delete S.busy[sid]; await load(); toast(e.message); }
 }
+async function bulkRead() {
+  const ids = [...S.sel].filter((id) => S.jobs.some((j) => j.id === id));
+  if (!ids.length || S.busy.bulk) return;
+  let done = 0, skipped = 0, failed = 0;
+  try {
+    for (let i = 0; i < ids.length; i += 10) {
+      S.busy.bulk = { text: `${S.ready ? 'Reading' : 'Fetching'} ${i}/${ids.length}`, pct: 5 + (i / ids.length) * 95 }; render();
+      const r = await call('/api/analyse', { method: 'POST', body: { job_ids: ids.slice(i, i + 10) } });
+      done += r.done; skipped += r.skipped; failed += r.failed;
+    }
+    S.sel.clear();
+    toast(`${done} ${S.ready ? 'read' : 'fetched'}${skipped ? ` · ${skipped} unchanged` : ''}${failed ? ` · ${failed} couldn't be read` : ''}`);
+  } catch (e) { toast(e.message); }
+  finally { delete S.busy.bulk; await load(); }
+}
 async function refresh(sid, retry = false) {
   if (S.busy[sid]) return;
   try {
@@ -755,6 +790,9 @@ document.addEventListener('click', async (e) => {
     try { await call(`/api/watches/${encodeURIComponent(id)}`, { method: 'DELETE' }); await load(); toast('Removed'); } catch (err) { toast(err.message); }
     return;
   }
+  if (act === 'selnone') { S.sel.clear(); render(); return; }
+  if (act === 'selwait') { for (const j of S.jobs) if ((S.shown[id] || []).includes(j.id) && j.status !== 'analysed') S.sel.add(j.id); render(); return; }
+  if (act === 'bulkread') return bulkRead();
   if (act === 'method') {
     const s = S.sources.find((x) => x.id === id), m = t.dataset.m;
     if (!s || (s.config?.kind === 'exa' ? 'exa' : 'direct') === m) return;
@@ -788,6 +826,8 @@ document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.name === 'kind' && t.closest('#f-watch')) { const h = KIND_HELP[t.value] || ['What to watch', '']; $('#w-what').textContent = h[0]; t.form.target.placeholder = h[1]; t.form.label.closest('label').hidden = !['li_person', 'x_person', 'website'].includes(t.value); return; }
   if ((t.name === 'type' || t.name === 'method') && t.closest('#f-src')) { syncSrcForm(t.form); return; }
+  if (t.dataset.sel) { t.checked ? S.sel.add(t.dataset.sel) : S.sel.delete(t.dataset.sel); render(); return; }
+  if (t.dataset.selall) { for (const id of S.shown[t.dataset.selall] || []) t.checked ? S.sel.add(id) : S.sel.delete(id); render(); return; }
   if (t.name === 'competitor_id' && t.closest('#f-src')) { const nc = $('#new-comp'); if (nc) { nc.hidden = t.value !== '__new'; nc.querySelector('input').required = t.value === '__new'; } return; }
   if (!t.dataset.f) return;
   const f = S.filt[t.dataset.k];

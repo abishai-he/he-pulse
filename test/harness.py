@@ -647,6 +647,33 @@ def main():
         r3 = pg.evaluate(f"""async () => (await fetch('/api/analyse', {{ method: 'POST', headers: {{ 'content-type': 'application/json' }}, body: JSON.stringify({{ source_id: '{hsrc['id']}' }}) }})).json()""")
         check('…and once the key is set they are read', r3.get('done') == 2 and all(j['status'] == 'analysed' for j in sql("SELECT status FROM jobs WHERE source_id = ?", [hsrc['id']], 'all')['results']), json.dumps(r3))
 
+        # ---- bulk read: tick postings (select all), read them together; Handshake's site text is removed from descriptions
+        sql("UPDATE jobs SET content = 'Employers\nLog in\nSign up\nPhysics Expert\nold text', content_hash = 'old' WHERE source_id = ?", [hsrc['id']], 'run')
+        hcid = sql("SELECT id FROM competitors WHERE name = 'Handshake'", [], 'all')['results'][0]['id']
+        pg.goto(ORIGIN + f'/#c/{hcid}'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#postings-sec .bulk')
+        role = pg.locator('#postings-sec [data-f=role]')
+        if role.count() and role.is_checked(): role.uncheck(); pg.wait_for_timeout(200)
+        pg.wait_for_selector('#postings-sec .po')
+        nrows = pg.locator('#postings-sec .po').count()
+        pg.locator('#postings-sec [data-sel]').first.check(); pg.wait_for_timeout(100)
+        one = pg.inner_text('#postings-sec [data-act=bulkread]'); mixed = pg.evaluate("document.querySelector('#postings-sec [data-selall]').indeterminate")
+        pg.locator('#postings-sec [data-selall]').check(); pg.wait_for_timeout(100)
+        allt = pg.inner_text('#postings-sec [data-act=bulkread]')
+        n_model = CALLS['openrouter']
+        pg.click('#postings-sec [data-act=bulkread]')
+        pg.wait_for_function("() => /read|fetched/.test(document.querySelector('#toast').innerText) && !document.querySelector('[data-act=bulkread]').innerText.includes('Reading')", timeout=60000)
+        pg.wait_for_timeout(300)
+        hj4 = sql("SELECT status, content FROM jobs WHERE source_id = ?", [hsrc['id']], 'all')['results']
+        check('Bulk read: one ticked shows "Read selected (1)" and a part-filled select-all; select all ticks every shown posting',
+              one == 'Read selected (1)' and mixed and allt == f'Read selected ({nrows})' and nrows == 2, json.dumps([one, mixed, allt, nrows]))
+        check('Read selected fetches the postings again and reads them; the selection clears',
+              CALLS['openrouter'] - n_model == 2 and all(j['status'] == 'analysed' for j in hj4) and pg.locator('#postings-sec [data-sel]:checked').count() == 0, f"{CALLS['openrouter'] - n_model} model calls")
+        check('After reading, the Handshake descriptions have no sign-in or menu text',
+              all('Log in' not in j['content'] and 'Sign up' not in j['content'] and 'Employers' not in j['content'] and 'Handshake is seeking' in j['content'] for j in hj4), hj4[0]['content'][:120])
+        tidy = pg.evaluate('''async () => (await import('/src/boards.js')).handshakeTidy("Employers\\nJob seekers\\nLog in\\nSign up\\nLog in\\nPhysics Expert\\nApply now\\nUp to $75/hr\\nPh.D's\\n,\\nPostdocs\\nOverview\\nEvaluate physics answers.\\nSee our Help Center article\\nfor more information.\\nThe application process\\nSign up and create an account\\n©2026 Handshake")''')
+        check('Handshake tidy, on a whole page\'s text: menu, sign-in, apply, sign-up steps and footer removed, the opportunity kept',
+              tidy == "Physics Expert\nUp to $75/hr\nPh.D's, Postdocs\nOverview\nEvaluate physics answers.\nSee our Help Center article for more information.", repr(tidy))
+
         # ---- dark mode toggle: switches the theme, relabels the button, remembers the choice
         pg.evaluate("document.documentElement.dataset.theme = 'light'; localStorage.removeItem('hep-theme')")
         pg.click('#theme')
