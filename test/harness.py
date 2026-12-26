@@ -97,6 +97,27 @@ def fetch_live(url):
             CACHE[url] = (e.code, e.read().decode('utf-8', 'ignore'))
     return CACHE[url]
 
+
+# A cut-down Handshake AI opportunities page and two opportunity pages, in the page's real structure (Framer CMS items).
+def hs_card(slug, title, pay, jid, created, domain, degrees):
+    degs = ''.join(f'<div aria-label="opportunity-degree" data-framer-name="degree value"><div><p dir="auto"><span style="x">{d}</span></p></div></div>' for d in degrees)
+    return (f'<div aria-label="cmsitem" data-framer-name="Opportunity result"><div id="job-title" class="t"><p dir="auto"><span style="a">{title}</span></p></div>'
+            f'<div><p dir="auto">Up to ${pay}/hr</p></div><a href="https://app.joinhandshake.com/signup?destination_hai_path=%2Fauth&amp;hai_job_id={jid}">Apply</a>'
+            f'<a data-framer-name="Link_Block" href="./opportunities/{slug}"></a><div aria-label="opportunity-metadata">{degs}'
+            f'<div aria-label="opportunity-domain"><div><p dir="auto"><span style="y">{domain}</span></p></div></div>'
+            f'<div aria-label="opportunity-created"><p><span><time datetime="{created}">x</time></span></p></div>'
+            f'<div aria-label="opportunity-trending"><p><span>No</span></p></div></div></div>')
+HS_LIST = ('<html><head><title>Opportunities</title></head><body><div data-framer-name="Opportunity results">'
+           + hs_card('physics-expert', 'Physics Expert', 75, '10748538', '2025-03-10T10:59:50.335Z', 'Physics', ['Ph.Ds', 'Postdocs'])
+           + hs_card('finance-professional', 'Finance Professional', 80, '11014309', '2026-11-02T08:00:00.000Z', 'Finance', ["Bachelor's", "Master's"])
+           + hs_card('physics-expert', 'Physics Expert', 75, '10748538', '2025-03-10T10:59:50.335Z', 'Physics', ['Ph.Ds'])  # repeated for another breakpoint
+           + '</div></body></html>')
+def hs_detail(title, body):
+    return (f'<html><head><title>{title}</title></head><body><nav>Employers Job seekers Log in</nav><main><h1>{title}</h1><a>Apply now</a><p>Up to $75/hr</p>'
+            f'<p>Ph.D\'s</p><p>,</p><p>Postdocs</p><p>Remote</p><h2>Overview</h2><p>{body}</p><h2>The application process</h2><p>Sign up and create an account</p></main><footer>©2026 Handshake</footer></body></html>')
+HS_PAGES = {'physics-expert': hs_detail('Physics Expert', 'Handshake is seeking Physics PhDs to evaluate AI-generated content on classical mechanics, electromagnetism and quantum mechanics. Fully remote, 5–20 hours a week.'),
+            'finance-professional': hs_detail('Finance Professional', 'Handshake is seeking finance professionals with 3+ years in corporate finance or FP&A to review AI financial analysis. Remote, part-time.')}
+
 def route_out(route):
     url = route.request.url
     if url.startswith('https://treg.to/call/'):
@@ -146,6 +167,12 @@ def route_out(route):
         lines = ['Our pricing for AI training data, updated weekly by the team.', 'Starter plan for research labs with expert reviewers included.']
         if v >= 2: lines.append('Enterprise plan with private codebases and dedicated expert pods.')
         return route.fulfill(status=200, content_type='text/html', body='<html><nav>Menu items here for navigation</nav><main>' + ''.join(f'<p>{l}</p>' for l in lines) + '</main></html>')
+    if url.startswith('https://joinhandshake.com/ai/opportunities/'):
+        CALLS.setdefault('hs', []).append(url)
+        slug = url.split('/ai/opportunities/')[1].strip('/')
+        if not slug: return route.fulfill(status=200, content_type='text/html', body=HS_LIST)
+        if slug in HS_PAGES: return route.fulfill(status=200, content_type='text/html', body=HS_PAGES[slug])
+        return route.fulfill(status=404, body='')
     if url.startswith('https://api.apify.com/'):
         A = CALLS.setdefault('apify', {'runs': [], 'polls': 0})
         if '/acts/harvestapi~linkedin-job-search/runs' in url and route.request.method == 'POST':
@@ -176,6 +203,11 @@ def route_out(route):
             res = [{'url': 'https://work.mercor.com/jobs/list_AAABoWsjEohggV1F8gdLEoVO/investment-banking-experts', 'title': 'Investment Banking Experts - Mercor Jobs', 'publishedDate': '2026-12-10T00:00:00.000Z',
                     'text': 'Investment Banking Experts. $150 / hour. Remote. 2+ years as an investment banking analyst or associate at a bulge-bracket bank. Build financial models and review AI outputs.'},
                    {'url': 'https://work.mercor.com/jobs/list_AAABoKOP6g9ZUjU9LdNBCqS7/software-engineering-expert', 'title': 'dup', 'text': 'dup'}]
+        if body['query'].startswith('Handshake AI') and 'physics' in body['query']:
+            res = [{'url': 'https://joinhandshake.com/ai/opportunities/physics-expert/', 'title': 'Physics Expert | Handshake', 'publishedDate': None,
+                    'text': 'Physics Expert. Up to $75/hr. Handshake is seeking Physics PhDs to evaluate AI-generated content. Remote.'},
+                   {'url': 'https://joinhandshake.com/ai/opportunities', 'title': 'Opportunities', 'text': 'the index page, not a posting'},
+                   {'url': 'https://joinhandshake.com/blog/ai-fellows', 'title': 'Blog', 'text': 'not a posting'}]
         return route.fulfill(status=200, content_type='application/json', body=json.dumps({'results': res, 'costDollars': {'total': 0.03}}))
     if url.startswith('https://openrouter.ai/'):
         return route.fulfill(status=200, content_type='application/json', body=json.dumps(fake_model(json.loads(route.request.post_data))))
@@ -290,6 +322,34 @@ def main():
         check('Filter matching: "Tutors" matches "Human Data - Tutors" only within SpaceXSI', r['match1'] and not r['match2'] and not r['match3'])
         check('HTML descriptions become plain text', r['text'] == 'Hello there\n\n• One', repr(r['text']))
         check('The board scan works on JSON with any spacing, and braces inside titles', r['spaced'] == [1], str(r['spaced']))
+        rm = pg.evaluate('''async () => {
+          const b = await import('/src/boards.js');
+          const t = (u, o) => { try { const c = b.parseSource(u, o); return c.kind + '/' + c.method + (c.via ? '/' + c.via : ''); } catch (e) { return 'ERR ' + e.message; } };
+          const hs = b.parseSource('https://joinhandshake.com/ai/opportunities', { type: 'board', method: 'exa' });
+          const gh = b.parseSource('https://job-boards.greenhouse.io/anthropic', { type: 'board', method: 'exa' });
+          return {
+            methods: Object.fromEntries(['https://joinhandshake.com/ai/opportunities', 'https://www.spacex.com/careers/jobs?programs=SpaceXSI&disciplines=Tutors', 'https://work.mercor.com/explore',
+              'https://www.linkedin.com/company/mercor-ai', 'https://example.com/jobs', 'https://jobs.ashbyhq.com/acme'].map((u) => [u, b.readMethods(u)])),
+            liBoard: t('https://www.linkedin.com/company/mercor-ai', { type: 'board' }), boardLi: t('https://joinhandshake.com/ai/opportunities', { type: 'linkedin' }),
+            li: t('https://www.linkedin.com/company/mercor-ai', { type: 'linkedin' }), mercorDirect: t('https://work.mercor.com/explore', { type: 'board', method: 'direct' }),
+            spacexExa: t('https://www.spacex.com/careers/jobs?programs=SpaceXSI&disciplines=Tutors', { type: 'board', method: 'exa' }), hsDirect: t('https://joinhandshake.com/ai/opportunities', { type: 'board', method: 'direct' }),
+            unknownDefault: t('https://example.com/jobs'), unknownExa: t('https://example.com/jobs', { type: 'board', method: 'exa' }),
+            ext: [b.exaExt(hs, 'https://joinhandshake.com/ai/opportunities/physics-expert/'), b.exaExt(hs, 'https://joinhandshake.com/ai/opportunities'), b.exaExt(hs, 'https://joinhandshake.com/blog/x'),
+                  b.exaExt(gh, 'https://job-boards.greenhouse.io/anthropic/jobs/4012345008'), b.exaExt(gh, 'https://boards.greenhouse.io/anthropic/jobs/4012345008?gh_src=x'), b.exaExt(gh, 'https://job-boards.greenhouse.io/other/jobs/1')],
+          };
+        }''')
+        M = rm['methods']
+        check('Read methods: Handshake direct or Exa; SpaceX direct only (filters); Mercor Exa only; LinkedIn treg; unknown boards Exa only',
+              M['https://joinhandshake.com/ai/opportunities'] == ['direct', 'exa'] and M['https://www.spacex.com/careers/jobs?programs=SpaceXSI&disciplines=Tutors'] == ['direct']
+              and M['https://work.mercor.com/explore'] == ['exa'] and M['https://www.linkedin.com/company/mercor-ai'] == ['treg'] and M['https://example.com/jobs'] == ['exa']
+              and M['https://jobs.ashbyhq.com/acme'] == ['direct', 'exa'], json.dumps(M))
+        check('The source-type toggle refuses a link of the other type, with a reason; LinkedIn companies are read through treg',
+              rm['liBoard'].startswith('ERR') and 'LinkedIn company' in rm['liBoard'] and rm['boardLi'].startswith('ERR') and rm['li'] == 'linkedin/treg/treg', json.dumps([rm['liBoard'], rm['boardLi'], rm['li']]))
+        check('Direct on Mercor and Exa on filtered SpaceX are refused with a reason; an unknown link needs Exa chosen explicitly',
+              rm['mercorDirect'].startswith('ERR') and 'Exa search' in rm['mercorDirect'] and rm['spacexExa'].startswith('ERR') and rm['hsDirect'] == 'handshake/direct'
+              and rm['unknownDefault'].startswith('ERR') and rm['unknownExa'] == 'exa/exa', json.dumps([rm['mercorDirect'], rm['spacexExa'], rm['unknownDefault'], rm['unknownExa']]))
+        check('Exa result links map to the same posting ids as the direct reader; other pages are ignored',
+              rm['ext'] == ['physics-expert', None, None, 'anthropic:4012345008', 'anthropic:4012345008', None], json.dumps(rm['ext']))
 
         # ---- the page opens, seeds SpaceXSI, reads the tutors page straight away and reads every posting
         pg.wait_for_function("() => document.body.innerText.includes('SpaceXSI')", timeout=20000)
@@ -388,6 +448,7 @@ def main():
         # ---- Mercor through Exa's index: listings become postings with explore links; nothing is fetched from mercor.com
         pg.goto(ORIGIN + '/#sources'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#f-src')
         pg.select_option('#f-src select[name=competitor_id]', '__new'); pg.fill('#f-src input[name=new_name]', 'Mercor')
+        pg.click('#f-src >> text=Exa search')
         pg.fill('#f-src input[name=url]', 'https://work.mercor.com/explore?listingId=list_AAABoWsjEohggV1F8gdLEoVO&page=1')
         pg.click('#f-src button')
         pg.wait_for_function("() => document.querySelector('#toast').innerText.includes('All postings read')", timeout=60000)
@@ -414,6 +475,7 @@ def main():
         # ---- Mercor's LinkedIn job posts through Apify: run started, checked back, collected; other companies dropped
         pg.goto(ORIGIN + '/#sources'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#f-src')
         pg.select_option('#f-src select[name=competitor_id]', '__new'); pg.fill('#f-src input[name=new_name]', 'Mercor')
+        pg.click('#f-src >> text=LinkedIn company')
         pg.fill('#f-src input[name=url]', 'https://www.linkedin.com/company/mercor-ai?via=apify')
         pg.click('#f-src button')
         pg.wait_for_function("() => document.body.innerText.includes('LinkedIn search running')", timeout=20000)
@@ -436,6 +498,7 @@ def main():
         # ---- Mercor's LinkedIn jobs through treg: company id, the whole list paged, descriptions fetched per job, closed jobs marked
         pg.goto(ORIGIN + '/#sources'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#f-src')
         pg.select_option('#f-src select[name=competitor_id]', '__new'); pg.fill('#f-src input[name=new_name]', 'Mercor')
+        pg.click('#f-src >> text=LinkedIn company')
         pg.fill('#f-src input[name=url]', 'https://www.linkedin.com/company/mercor-ai')
         pg.click('#f-src button')
         try: pg.wait_for_function("() => document.querySelector('#toast').innerText.includes('All postings read')", timeout=60000); okt = True
@@ -538,6 +601,41 @@ def main():
         }""")
         check('Signed-out API is 401, page redirects to sign-in, cross-site is 403, no password is 503', g[0] == 401 and g[1] == 303 and g[2].endswith('/login') and g[3] == 403 and g[4] == 503, str(g))
         check('Sign-in with the right password answers 303 (redirect into the app)', pg.evaluate('window.__loginStatus') == 303)
+        # ---- Handshake AI: read directly from its public page, then switched to Exa search from the Sources table
+        pg.goto(ORIGIN + '/#sources'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#f-src')
+        pg.select_option('#f-src select[name=competitor_id]', '__new'); pg.fill('#f-src input[name=new_name]', 'Handshake')
+        pg.fill('#f-src input[name=url]', 'https://joinhandshake.com/ai/opportunities')
+        pg.click('#f-src button.p')
+        pg.wait_for_function("() => document.querySelector('#toast').innerText.includes('All postings read')", timeout=60000)
+        hsrc = sql("SELECT id, config FROM sources WHERE url = 'https://joinhandshake.com/ai/opportunities'", [], 'all')['results'][0]
+        hj = sql("SELECT ext, title, url, posted_at, meta, content, status FROM jobs WHERE source_id = ? ORDER BY ext", [hsrc['id']], 'all')['results']
+        phys = next((j for j in hj if j['ext'] == 'physics-expert'), {})
+        check('Handshake is read directly: 2 opportunities (repeat card dropped), with pay, degrees, domain and created date, all read',
+              [j['ext'] for j in hj] == ['finance-professional', 'physics-expert'] and json.loads(phys.get('meta') or '{}').get('Pay') == 'Up to $75/hr'
+              and json.loads(phys.get('meta') or '{}').get('Degrees') == 'Ph.Ds, Postdocs' and json.loads(phys.get('meta') or '{}').get('Domain') == 'Physics'
+              and phys.get('posted_at', '').startswith('2025-03-10') and all(j['status'] == 'analysed' for j in hj), json.dumps([(j['ext'], j['meta'], j['status']) for j in hj]))
+        check('Each opportunity\'s description comes from its own page, without the site menu, footer or sign-up steps',
+              'classical mechanics' in (phys.get('content') or '') and 'Log in' not in phys['content'] and 'Sign up and create' not in phys['content'] and 'Handshake 2026' not in phys['content']
+              and "Ph.D's, Postdocs" in phys['content'], (phys.get('content') or '')[:200])
+        row = pg.locator('tr', has_text='Handshake AI')
+        btns = row.locator('[data-act=method]').evaluate_all("els => els.map((e) => [e.textContent, e.getAttribute('aria-pressed'), e.disabled])")
+        check('The Sources table shows Direct (on) and Exa for Handshake', btns == [['Direct', 'true', False], ['Exa', 'false', False]], json.dumps(btns))
+        n_exa = len(CALLS.get('exa', []))
+        row.locator('[data-act=method][data-m=exa]').click()
+        pg.wait_for_function("() => /postings found|read/.test(document.querySelector('#toast').innerText) && !document.querySelector('#toast').innerText.includes('Checking')", timeout=60000)
+        pg.wait_for_timeout(500)
+        hsrc2 = sql("SELECT config, label FROM sources WHERE id = ?", [hsrc['id']], 'all')['results'][0]
+        hj2 = sql("SELECT ext, closed_at FROM jobs WHERE source_id = ? ORDER BY ext", [hsrc['id']], 'all')['results']
+        q = CALLS.get('exa', [])[n_exa:]
+        check('Switching Handshake to Exa: searches limited to joinhandshake.com, the same postings updated (no copies), none closed',
+              json.loads(hsrc2['config'])['kind'] == 'exa' and hsrc2['label'].endswith('(via Exa)') and q and all(x['includeDomains'] == ['joinhandshake.com'] for x in q)
+              and [j['ext'] for j in hj2] == ['finance-professional', 'physics-expert'] and all(j['closed_at'] is None for j in hj2), json.dumps([hsrc2, hj2, len(q)]))
+        pg.locator('tr', has_text='Handshake AI').locator('[data-act=method][data-m=direct]').click()
+        pg.wait_for_function("() => /postings found|read/.test(document.querySelector('#toast').innerText) && !document.querySelector('#toast').innerText.includes('Checking')", timeout=60000)
+        pg.wait_for_timeout(500)
+        back = json.loads(sql("SELECT config FROM sources WHERE id = ?", [hsrc['id']], 'all')['results'][0]['config'])
+        check('…and back to Direct', back['kind'] == 'handshake' and back['method'] == 'direct', json.dumps(back))
+
         # ---- dark mode toggle: switches the theme, relabels the button, remembers the choice
         pg.evaluate("document.documentElement.dataset.theme = 'light'; localStorage.removeItem('hep-theme')")
         pg.click('#theme')

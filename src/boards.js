@@ -1,5 +1,5 @@
 import { treg } from './treg.js';
-// Job boards HE Pulse can read, all through public, documented job-board APIs (no scraping of rendered pages):
+// Job boards HE Pulse can read directly, through public, documented job-board APIs, or public listing pages:
 //   Greenhouse  https://boards-api.greenhouse.io/v1/boards/<board>/jobs
 //   Ashby       https://api.ashbyhq.com/posting-api/job-board/<org>
 //   Lever       https://api.lever.co/v0/postings/<org>?mode=json
@@ -9,6 +9,8 @@ import { treg } from './treg.js';
 // "Advanced LinkedIn Job Scraper (No Cookies)" (harvestapi~linkedin-job-search, APIFY_TOKEN): no LinkedIn login or cookies.
 // With TREG_TOKEN set, LinkedIn company pages are read through treg.to instead (HarvestAPI's job search and job details):
 // the company's whole job list, paged, so postings that disappear are marked "No longer listed". ?via=apify forces Apify.
+// Handshake AI (joinhandshake.com/ai/opportunities) lists every opportunity in its public page's HTML (robots.txt allows it).
+// Any public board can instead be read through Exa's search index (the Sources toggle "Exa search"), without contacting it.
 // SpaceX's careers page (spacex.com/careers/jobs) lists jobs from its two Greenhouse boards, "spacex" and "spacexglobal";
 // its filters (programs=, disciplines=) map onto the Greenhouse "Program" and "Discipline" fields.
 
@@ -19,8 +21,8 @@ export class BoardError extends Error { constructor(msg, status = 400) { super(m
 
 const vals = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 10);
 
-// A link → what to read. Throws BoardError for links we can't read.
-export function parseSource(raw) {
+// A link → how its board is read directly. Throws BoardError for links we can't read.
+export function parseLink(raw) {
   let u;
   try { u = new URL(String(raw || '').trim()); } catch { throw new BoardError('Give a full link, starting with https://'); }
   if (!/^https?:$/.test(u.protocol)) throw new BoardError('Give a full link, starting with https://');
@@ -37,7 +39,10 @@ export function parseSource(raw) {
     return { kind: 'greenhouse', boards: ['spacex', 'spacexglobal'], filters, label };
   }
   if (host === 'work.mercor.com') {
-    return { kind: 'exa', site: 'work.mercor.com', label: 'Mercor expert listings (via Exa)', noClose: true };
+    return { kind: 'exa', site: 'work.mercor.com', label: 'Mercor expert listings (via Exa)', noClose: true, method: 'exa' };
+  }
+  if (host === 'joinhandshake.com' && seg[0] === 'ai' && seg[1] === 'opportunities') {
+    return { kind: 'handshake', label: 'Handshake AI · opportunities' };
   }
   if (/(^|\.)greenhouse\.io$/.test(host)) {
     // boards.greenhouse.io/<b>, job-boards.greenhouse.io/<b>, boards-api.greenhouse.io/v1/boards/<b>/jobs, boards.greenhouse.io/embed/job_board?for=<b>
@@ -68,11 +73,74 @@ export function parseSource(raw) {
     }
     throw new BoardError('For LinkedIn, give a company page, like https://www.linkedin.com/company/mercor-ai');
   }
-  throw new BoardError('This job board isn\'t supported yet. Supported: SpaceX careers, LinkedIn company pages (job posts), Mercor (work.mercor.com), Greenhouse, Ashby and Lever boards.');
+  throw new BoardError('This job board can\'t be read directly. Supported: SpaceX careers, Handshake AI, Greenhouse, Ashby and Lever boards. Choose "Exa search" to read any other public board.');
 }
 
-async function getText(url) {
-  const res = await fetch(url, { headers: UA });
+// How a source is read (the toggle on the Sources page):
+//   type 'linkedin'  a LinkedIn company page, read through treg (HarvestAPI's LinkedIn endpoints)
+//   type 'board'     a public job board, read either 'direct' (its own public page or API) or 'exa' (Exa's search index:
+//                    the listing pages Exa has stored; the board's site isn't contacted, so it works where a site blocks automated visitors)
+// Without a method, a board is read directly when HE Pulse can (Mercor: through Exa).
+export function parseSource(raw, { type = null, method = null } = {}) {
+  let u;
+  try { u = new URL(String(raw || '').trim()); } catch { throw new BoardError('Give a full link, starting with https://'); }
+  const isLI = u.hostname.toLowerCase().endsWith('linkedin.com');
+  if (type === 'linkedin' && !isLI) throw new BoardError('For a LinkedIn company, give its page, like https://www.linkedin.com/company/mercor-ai');
+  if (type === 'board' && isLI) throw new BoardError('That\'s a LinkedIn link: choose "LinkedIn company" instead.');
+  if (isLI) { const c = parseLink(raw); return { ...c, via: c.via === 'apify' ? 'apify' : 'treg', method: 'treg' }; }
+  let direct = null, why = '';
+  try { direct = parseLink(raw); } catch (e) { if (!(e instanceof BoardError)) throw e; why = e.message; }
+  const mercor = direct?.kind === 'exa';
+  if (mercor) { why = 'Mercor blocks automated visitors and has no public job-board API'; direct = null; }
+  // No method given (older callers): direct when possible; only Mercor falls back to Exa, so an unknown link isn't
+  // silently turned into a paid search.
+  const m = method === 'direct' || method === 'exa' ? method : direct || !mercor ? 'direct' : 'exa';
+  if (m === 'direct') {
+    if (!direct) throw new BoardError(why.startsWith('Mercor') ? `${why}. Choose "Exa search" instead.` : why || 'This board can\'t be read directly. Choose "Exa search".');
+    return { ...direct, method: 'direct' };
+  }
+  if (direct && Object.keys(direct.filters || {}).length) throw new BoardError('This link has filters (like SpaceX\'s program and discipline), which Exa search can\'t apply. Read it directly instead.');
+  return exaConfig(u, direct);
+}
+
+// Which ways a source's link can be read, for the toggle: ['treg'] for LinkedIn, else 'direct' and/or 'exa'.
+export function readMethods(url) {
+  try { if (new URL(url).hostname.toLowerCase().endsWith('linkedin.com')) return ['treg']; } catch { return []; }
+  const out = [];
+  for (const method of ['direct', 'exa']) { try { parseSource(url, { type: 'board', method }); out.push(method); } catch {} }
+  return out;
+}
+
+function exaConfig(u, direct) {
+  const host = u.hostname.replace(/^www\./, '').toLowerCase();
+  if (host === 'work.mercor.com') return { kind: 'exa', site: 'work.mercor.com', label: 'Mercor expert listings (via Exa)', noClose: true, method: 'exa' };
+  const b = direct?.boards?.[0] || null;
+  let sites = [host], prefix = u.pathname.replace(/\/+$/, '') + '/', subject = host;
+  if (direct?.kind === 'greenhouse') { sites = ['job-boards.greenhouse.io', 'boards.greenhouse.io']; prefix = `/${b}/jobs/`; subject = b; }
+  else if (direct?.kind === 'ashby') { sites = ['jobs.ashbyhq.com']; prefix = `/${b}/`; subject = b; }
+  else if (direct?.kind === 'lever') { sites = ['jobs.lever.co']; prefix = `/${b}/`; subject = b; }
+  else if (direct?.kind === 'handshake') { sites = ['joinhandshake.com']; prefix = '/ai/opportunities/'; subject = 'Handshake AI'; }
+  return { kind: 'exa', sites, prefix, from: direct?.kind || null, board: b, subject, label: `${direct?.label || host + u.pathname.replace(/\/+$/, '')} (via Exa)`, noClose: true, method: 'exa' };
+}
+
+// An Exa result's link → the posting's id, the same id the direct reader gives it, so switching a source between Direct
+// and Exa updates its postings instead of adding copies. null when the link isn't one of the board's postings.
+export function exaExt(cfg, link) {
+  let u; try { u = new URL(link); } catch { return null; }
+  const host = u.hostname.replace(/^www\./, '').toLowerCase();
+  if (!cfg.sites.includes(host) || !u.pathname.startsWith(cfg.prefix)) return null;
+  const first = u.pathname.slice(cfg.prefix.length).split('/').filter(Boolean)[0];
+  if (!first) return null;
+  if (cfg.from === 'greenhouse') return /^\d+$/.test(first) ? `${cfg.board}:${first}` : null;
+  if (cfg.from === 'ashby' || cfg.from === 'lever') return /^[\w-]{8,}$/.test(first) ? `${cfg.board}:${first}` : null;
+  if (cfg.from === 'handshake') return /^[a-z0-9-]+$/.test(first) ? first : null;
+  return `${host}${u.pathname.replace(/\/+$/, '')}`;
+}
+
+async function getText(url, accept = null) {
+  const get = () => fetch(url, { headers: accept ? { ...UA, accept } : UA });
+  let res = await get();
+  if ([502, 503, 504].includes(res.status)) { await new Promise((r) => setTimeout(r, 1500)); res = await get(); } // one retry on a passing server error
   if (res.status === 404) throw new BoardError(`The board wasn't found (${url.replace(/\?.*$/, '')}).`, 404);
   if (!res.ok) throw new BoardError(`The job board answered ${res.status}.`, 502);
   return res.text();
@@ -152,6 +220,7 @@ const iso = (v) => { const t = Date.parse(v); return Number.isFinite(t) ? new Da
 export async function listJobs(src, env = {}) {
   const out = [];
   if (src.kind === 'exa') return listExa(src, env);
+  if (src.kind === 'handshake') return listHandshake();
   if (src.kind === 'linkedin') {
     if (useTreg(src, env)) return listLinkedInTreg(src, env);
     throw new BoardError('LinkedIn sources on Apify are read through runs (linkedinStart / linkedinCollect).', 500);
@@ -206,7 +275,8 @@ export const MERCOR_QUERIES = ['software engineering', 'mathematics', 'physics',
   'data science', 'hardware and electrical engineering', 'mechanical and civil engineering', 'generalist'];
 const MERCOR_JOB = /^https:\/\/work\.mercor\.com\/jobs\/(list_[A-Za-z0-9_-]+)(?:\/|$)/;
 export async function listExa(src, env) {
-  if (!env.EXA_API_KEY) throw new BoardError('EXA_API_KEY is not set on the Worker, so Mercor can\'t be read.', 503);
+  if (!env.EXA_API_KEY) throw new BoardError(`EXA_API_KEY is not set on the Worker, so ${src.site ? 'Mercor' : 'this board'} can't be read through Exa.`, 503);
+  if (!src.site) return listExaBoard(src, env);
   const byId = new Map();
   let cost = 0;
   for (const q of MERCOR_QUERIES) {
@@ -235,6 +305,71 @@ export async function listExa(src, env) {
   out.cost = cost;
   return out;
 }
+// Any other public board through Exa: the same searches by field, limited to the board's site and to its postings' links.
+async function listExaBoard(src, env) {
+  const byId = new Map();
+  let cost = 0;
+  for (const q of MERCOR_QUERIES) {
+    const res = await fetch('https://api.exa.ai/search', {
+      method: 'POST',
+      headers: { 'x-api-key': env.EXA_API_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ query: `${src.subject} ${q} job opening`, type: 'auto', numResults: 25, includeDomains: src.sites, contents: { text: { maxCharacters: 12000 }, livecrawl: 'never' } }),
+    });
+    let j = null; try { j = await res.json(); } catch {}
+    if (!res.ok) throw new BoardError(`Exa ${res.status}: ${j?.error || j?.message || res.statusText || 'request failed'}`.slice(0, 300), 502);
+    if (typeof j?.costDollars?.total === 'number') cost += j.costDollars.total;
+    for (const r of j?.results || []) {
+      const ext = exaExt(src, String(r.url || ''));
+      if (!ext || byId.has(ext) || !r.text) continue;
+      const text = clean(r.text);
+      byId.set(ext, {
+        ext, title: String(r.title || '').replace(/\s+[|–—]\s+[^|–—]{1,40}$/, '').trim() || ext, url: r.url,
+        location: null, posted_at: iso(r.publishedDate), updated: `h:${await sha(text)}`,
+        meta: { Source: 'Exa search index', Date: r.publishedDate ? 'Published date from Exa' : 'First seen by HE Pulse' },
+        content: text,
+      });
+    }
+  }
+  const out = [...byId.values()];
+  out.cost = cost;
+  return out;
+}
+
+// ---- Handshake AI (joinhandshake.com/ai/opportunities): a public page that lists every opportunity in its HTML, each with
+// title, pay, degrees, domain and a created date; each opportunity's description is on its own public page.
+const HS = 'https://joinhandshake.com/ai/opportunities/';
+const strip = (h) => decode(String(h).replace(/<[^>]+>/g, '')).trim();
+export function parseHandshake(html) {
+  const byId = new Map();
+  for (const p of String(html).split('aria-label="cmsitem"').slice(1)) {
+    const slug = p.match(/href="\.\/opportunities\/([a-z0-9-]+)\/?"/)?.[1];
+    const title = strip(p.match(/id="job-title"[^>]*>([\s\S]*?)<\/div>/)?.[1] || '');
+    if (!slug || !title || byId.has(slug)) continue;
+    const all = (label) => [...p.matchAll(new RegExp(`aria-label="opportunity-${label}"[\\s\\S]*?<span[^>]*>([^<]*)<\\/span>`, 'g'))].map((m) => decode(m[1]).trim()).filter(Boolean);
+    const created = p.match(/aria-label="opportunity-created"[\s\S]*?datetime="([^"]+)"/)?.[1] || null;
+    const pay = p.match(/Up to \$[\d,.]+\/hr/)?.[0] || null;
+    const degrees = all('degree'), domains = all('domain');
+    byId.set(slug, {
+      ext: slug, title, url: `${HS}${slug}/`, location: null, posted_at: iso(created), updated: [created, pay].join('|'),
+      meta: { Source: 'Handshake AI opportunities page', Pay: pay, Degrees: degrees.join(', ') || null, Domain: domains.join(', ') || null,
+        'Handshake job id': p.match(/hai_job_id=(\d+)/)?.[1] || null, Trending: all('trending')[0] || null },
+    });
+  }
+  return [...byId.values()];
+}
+async function listHandshake() {
+  const list = parseHandshake(await getText(HS, 'text/html'));
+  if (!list.length) throw new BoardError('Handshake\'s opportunities page listed nothing HE Pulse could read: its layout may have changed.', 502);
+  return list;
+}
+// One opportunity's page → its description: from the title (the line before the first "Apply now") to "The application process".
+export function handshakeText(html) {
+  const t = clean(toText(String(html).replace(/<head[\s\S]*?<\/head>/i, '').replace(/<(nav|footer)[\s\S]*?<\/\1>/gi, '')));
+  const a = t.indexOf('\nApply now\n'), z = t.indexOf('The application process');
+  const s = a > 0 ? t.lastIndexOf('\n', a - 1) + 1 : 0;
+  return clean(t.slice(s, z > s ? z : undefined).replace(/^Apply now$/gm, '').replace(/\n+,\n+/g, ', '));
+}
+
 const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].slice(0, 10).map((b) => b.toString(16).padStart(2, '0')).join('');
 
 // ---- LinkedIn job posts through Apify. The actor needs a search query and a location for every search, so a company's
@@ -292,7 +427,7 @@ export function mapLinkedIn(src, items) {
 }
 
 // ---- LinkedIn jobs through treg (HarvestAPI): company id once, then the company's whole list, 25 a page, newest first.
-export const useTreg = (src, env) => src.kind === 'linkedin' && src.via !== 'apify' && !!env.TREG_TOKEN;
+export const useTreg = (src, env) => src.kind === 'linkedin' && (src.via === 'treg' || (src.via !== 'apify' && !!env.TREG_TOKEN));
 const LI_PAGES = 20; // up to 500 jobs per country a check
 async function linkedinCompanyId(src, env) {
   const db = env.DB, key = `liid:${src.slug}`;
@@ -344,6 +479,12 @@ async function linkedinJobTreg(env, id) {
 // One posting's description (Greenhouse only; Ashby and Lever include it in the listing).
 export async function fetchJob(src, ext, env = {}) {
   if (useTreg(src, env)) return linkedinJobTreg(env, ext);
+  if (src.kind === 'handshake') {
+    if (!/^[a-z0-9-]+$/.test(ext)) throw new BoardError('Not a Handshake opportunity.');
+    const text = handshakeText(await getText(`${HS}${ext}/`, 'text/html'));
+    if (text.length < 80) throw new BoardError('The opportunity\'s page had no description HE Pulse could read.', 502);
+    return text;
+  }
   if (src.kind !== 'greenhouse') return null;
   const [b, id] = String(ext).split(':');
   const j = await getJSON(`${GH}/${encodeURIComponent(b)}/jobs/${encodeURIComponent(id)}`);

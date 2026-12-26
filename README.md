@@ -9,7 +9,7 @@ Intelligence on AI training companies: watches their job boards, reads every AI 
 3. **Settings:** under Worker → Settings → Variables and Secrets, add:
    - `APP_PASSWORD`: the team's sign-in password (required; without it nothing is served).
    - `OPENROUTER_API_KEY`: used to read postings with `openai/gpt-oss-120b`. Without it, postings are listed but not broken down.
-   - `EXA_API_KEY`: needed for Mercor, which is read from Exa's search index. Without it, a Mercor source shows an error.
+   - `EXA_API_KEY`: needed for any source set to "Exa search" (Mercor always is). Without it, those sources show an error.
    - `TREG_TOKEN`: needed for Signals (news, papers, funding, LinkedIn and X posts), through treg.to. Website-page signals work without it.
    - `APIFY_TOKEN`: needed for LinkedIn company pages (job posts through Apify's `harvestapi~linkedin-job-search`). Apify's free plan may stop HarvestAPI actors after 10 runs; Starter ($19 a month) lifts that.
 4. **Check:** sign in. The SpaceXSI tutors source is read straight away, and the sidebar should say "Saved to the database" and "Reading postings with a model".
@@ -18,7 +18,14 @@ The hourly Cron Trigger is set in `wrangler.jsonc`. `keep_vars` keeps dashboard 
 
 ## Supported job boards
 
-SpaceX careers pages (their `programs=` and `disciplines=` filters), Greenhouse, Ashby and Lever, read through public job-board APIs; LinkedIn company pages (their job posts, through Apify), such as `https://www.linkedin.com/company/mercor-ai`; and Mercor's explore page, read from Exa's search index.
+On the Sources page, choose the source type:
+
+- **LinkedIn company:** a company page such as `https://www.linkedin.com/company/mercor-ai`. Its job posts are read through treg (`TREG_TOKEN`).
+- **Public job board**, read one of two ways:
+  - **Direct:** the board's own public page or API, for SpaceX careers pages (with their `programs=` and `disciplines=` filters), Handshake AI (`https://joinhandshake.com/ai/opportunities`), Greenhouse, Ashby and Lever. Free; removals are detected.
+  - **Exa search:** any public board, from Exa's search index, without contacting the board (Mercor's explore page is read this way). About $0.50 a check; removals aren't marked.
+
+A board's method can be switched in the Sources table. Its postings keep their IDs, so nothing is duplicated.
 
 ## Running locally
 

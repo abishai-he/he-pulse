@@ -3,7 +3,7 @@
 // Settings (Cloudflare dashboard): APP_PASSWORD (sign-in), OPENROUTER_API_KEY (reading postings), EXA_API_KEY (Mercor via Exa), APIFY_TOKEN (LinkedIn job posts), TREG_TOKEN (signals). D1 binding DB.
 
 import { gate } from './auth.js';
-import { parseSource, listJobs, fetchJob, BoardError, linkedinStart, linkedinCollect, useTreg } from './boards.js';
+import { parseSource, readMethods, listJobs, fetchJob, BoardError, linkedinStart, linkedinCollect, useTreg } from './boards.js';
 import { analyseJob, MODEL, DOMAINS } from './analyse.js';
 import { ensure, loadState, getSource, saveListing, sourceFailed, hash, addDefaultWatches } from './db.js';
 import { checkWatch, checkWatchNow, KINDS, SignalError } from './signals.js';
@@ -111,7 +111,7 @@ async function api(request, env, url) {
   const db = env.DB;
   let r;
 
-  if (p === '/api/state') return m === 'GET' ? json({ ...(await loadState(env)), ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN, treg: !!env.TREG_TOKEN, kinds: KINDS }) : json({ error: 'Use GET.' }, 405);
+  if (p === '/api/state') return m === 'GET' ? json({ ...(await loadState(env).then((st) => ({ ...st, sources: st.sources.map((x) => ({ ...x, methods: readMethods(x.url) })) }))), ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN, treg: !!env.TREG_TOKEN, kinds: KINDS }) : json({ error: 'Use GET.' }, 405);
 
   // Competitors
   if (p === '/api/competitors' && m === 'POST') {
@@ -152,7 +152,8 @@ async function api(request, env, url) {
     const comp = await db.prepare('SELECT id FROM competitors WHERE id = ?1').bind(clip(b?.competitor_id, 60)).first();
     if (!comp) throw new BoardError('Choose a company for this source.');
     const link = clip(b?.url, 1000);
-    const cfg = parseSource(link);
+    const type = ['linkedin', 'board'].includes(b?.type) ? b.type : null, method = ['direct', 'exa'].includes(b?.method) ? b.method : null;
+    const cfg = parseSource(link, { type, method });
     const dupe = await db.prepare('SELECT id FROM sources WHERE competitor_id = ?1 AND url = ?2').bind(comp.id, link).first();
     if (dupe) throw new BoardError('That link is already watched for this company.', 409);
     const now = Date.now();
@@ -176,6 +177,15 @@ async function api(request, env, url) {
     }
     if (m === 'PATCH') {
       const b = await body(request);
+      if (b?.method !== undefined) {
+        // The Sources toggle: read a public board directly or through Exa. Postings keep their ids across the switch.
+        if (!['direct', 'exa'].includes(b.method)) throw new BoardError('Method is "direct" or "exa".');
+        if (src.config.kind === 'linkedin') throw new BoardError('LinkedIn company pages are read through treg.');
+        const cfg = parseSource(src.url, { type: 'board', method: b.method });
+        const label = !src.label || src.label === src.config.label ? cfg.label : src.label;
+        await db.prepare('UPDATE sources SET config = ?2, label = ?3, last_error = NULL, found = NULL WHERE id = ?1').bind(src.id, JSON.stringify(cfg), label).run();
+        return json({ id: src.id, method: b.method, label });
+      }
       if (!['watching', 'paused'].includes(b?.status)) throw new BoardError('Status is "watching" or "paused".');
       await db.prepare('UPDATE sources SET status = ?2 WHERE id = ?1').bind(src.id, b.status).run();
       return json({ id: src.id, status: b.status });

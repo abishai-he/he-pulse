@@ -227,3 +227,16 @@ The project spec is `spec.md`, which has its own change log. This file covers th
 - **16:50 IST:** card borders changed from light blue `#2596be` to the indigo-leaning `#1766d2` in both modes; chart bars unchanged. 57 of 57 tests pass, and it was pushed.
 - **16:53 IST:** dark-mode borders softened to a dim navy `#1a2f52` (the selected tab keeps `#1766d2`); light mode unchanged. 57 of 57 tests pass, and it was pushed.
 - **16:55 IST:** the user wanted dark-mode borders in the blue of the selected sidebar item's outline, so they're now `#6bb3ff80` (the selected tab is `#6bb3ff`). 57 of 57 tests pass, and it was pushed.
+
+## 15. Source toggles and Handshake AI (26 Dec 2026, 17:14 IST)
+
+- **Asked:** a toggle on the Sources page. LinkedIn company pages should use treg; public web boards should use Exa or a search endpoint. Also check whether `https://joinhandshake.com/ai/opportunities` has a blocker like Mercor's. The user had added it on the platform, where it couldn't be read, and wants to run it there instead of a backfill.
+- **Handshake:** no blocker. robots.txt allows general crawlers; the listing page has every opportunity in its HTML; detail pages are public. Built a Direct reader: 213 opportunities parsed live, with every description extracted cleanly (one page gave a passing 502, so board requests now retry once).
+- **Built:**
+  - The add form has Public job board / LinkedIn company, plus Direct / Exa search for boards.
+  - The Sources table has a Read through column (treg, or a Direct / Exa switch).
+  - Exa search works for any public board, not only Mercor.
+  - Postings keep their IDs when a source is switched.
+  - New LinkedIn sources always go through treg.
+- **Tests:** 66 of 66 pass, with new tests for the methods, the Handshake reader and switching. The run used a separate test server (port 8788, a copy of the database), stopped afterwards.
+- **For the platform:** Direct needs no key. Exa search needs `EXA_API_KEY` on the Worker, which isn't confirmed. LinkedIn needs `TREG_TOKEN`.

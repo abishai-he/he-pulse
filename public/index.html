@@ -139,10 +139,16 @@ input:focus,select:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{text-align:left;font-weight:500;color:var(--mut);font-size:13px;padding:11px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
 td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border-bottom:0}
-td .lk{display:block;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-td.act{text-align:right;white-space:nowrap}
+td .lk{display:block;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+td.act{text-align:right;white-space:nowrap}td.act .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;min-width:150px;max-width:240px;margin-left:auto}
 .st{font-size:13px;font-weight:500;white-space:nowrap}.st.w{color:var(--ok)}.st.p{color:var(--mut)}.st.e{color:var(--hot)}
 .tw{overflow-x:auto}
+.seg{display:inline-flex;border:1px solid var(--edge);border-radius:9px;padding:2px;gap:2px;margin:0;background:var(--wash)}.seg legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.seg label{display:block!important;margin:0}.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg span,.seg button{display:inline-flex;align-items:center;min-height:34px;padding:0 13px;border-radius:7px;font-size:14px;font-weight:500;color:var(--mut);cursor:pointer;border:0;background:none;white-space:nowrap}
+.seg input:checked+span,.seg button[aria-pressed=true]{background:var(--blue);color:#fff}.seg input:focus-visible+span{outline:2px solid var(--blue);outline-offset:1px}
+.seg button[disabled]{opacity:.45;cursor:not-allowed}.seg.sm span,.seg.sm button{min-height:28px;padding:0 10px;font-size:13px}
+.srct{grid-column:1/-1;display:flex;gap:10px 16px;flex-wrap:wrap;align-items:center}.srct .note{flex:1 1 260px}
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;box-shadow:0 12px 30px -10px #0d162680;z-index:50}
 /* dark theme: same layout, colours swapped; set on <html data-theme="dark"> */
 :root[data-theme=dark]{color-scheme:dark;--edge:#6bb3ff80;--ink:#e6edf7;--mut:#94a3ba;--line:#1c2433;--wash:#07090f;--blue:#5aa2ff;--sky:#6bb3ff;--pale:#0f1d36;--hot:#ff7b72;--warm:#e3a84a;--ok:#4cc479;--sh:0 1px 2px #0006,0 10px 26px -16px #0009}
@@ -430,7 +436,7 @@ function pageCompetitor(c) {
     <div class="sec">${hero(data, [[data.length, 'open'], [all.filter((j) => j.closed_at).length, 'no longer listed'], [all.filter((j) => j.status === 'pending' && open(j)).length, 'waiting to be read'], [all.filter((j) => j.status === 'failed' && open(j)).length, 'failed to read']])}</div>
     <section class="sec" id="sources-sec"><div class="top"><div><h2>Sources</h2><p>Job-board links watched for ${esc(c.name)}. Each is read again every 7 days.</p></div></div>
       <div class="card tw">${sourcesTable(srcs, false)}</div>
-      <form class="card addf c" id="f-src" style="margin-top:12px"><input type="hidden" name="competitor_id" value="${esc(c.id)}"><label>Job-board link<input type="url" name="url" required placeholder="https://jobs.ashbyhq.com/company or a filtered careers page"></label><label>Label (optional)<input type="text" name="label" maxlength="120" placeholder="For example Tutors page"></label><button class="btn p">Add source</button></form>
+      <form class="card addf c" id="f-src" style="margin-top:12px"><input type="hidden" name="competitor_id" value="${esc(c.id)}">${srcToggles()}<label>Job-board link<input type="url" name="url" required placeholder="${esc(SRC_HINT.direct[0])}"></label><label>Label (optional)<input type="text" name="label" maxlength="120" placeholder="For example Tutors page"></label><button class="btn p">Add source</button></form>
     </section>
     <section class="sec" id="domains-sec"><div class="top"><div><h2>By domain</h2><p>What each domain's postings ask for. Counts are open postings; “×2” means two postings ask for it.</p></div></div>
       <div style="display:grid;gap:16px">${doms.length ? doms.map(([d, n]) => domainCard(d, data.filter((j) => (j.fields?.domain || null) === d), n)).join('') : '<p class="card empty">No postings read yet.</p>'}</div>
@@ -591,31 +597,58 @@ function pagePostings() {
 }
 
 // ---------- Sources
+// The add-source toggle: a LinkedIn company (read through treg) or a public job board (read directly, or through Exa search).
+const SRC_HINT = {
+  linkedin: ['https://www.linkedin.com/company/mercor-ai', 'Reads the company\'s LinkedIn job posts through treg. About $0.01 a check, plus $0.001 per new description.'],
+  direct: ['https://joinhandshake.com/ai/opportunities  ·  job-boards.greenhouse.io/…  ·  jobs.ashbyhq.com/…  ·  a SpaceX careers page', 'Reads the board\'s own public page or API: SpaceX careers, Handshake AI, Greenhouse, Ashby and Lever. Free. Lists every posting, and spots postings that are taken down.'],
+  exa: ['Any public job board, like https://work.mercor.com/explore', 'Finds the board\'s posting pages in Exa\'s search index, without contacting the board. Works where a site blocks automated visitors. About $0.50 a check. It can miss postings, so removals aren\'t marked.'],
+};
+const srcMode = (f) => (f.elements.type.value === 'linkedin' ? 'linkedin' : f.elements.method.value); // f.method is the form's own GET/POST
+function srcToggles() {
+  return `<div class="srct"><fieldset class="seg"><legend>Source type</legend><label><input type="radio" name="type" value="board" checked><span>Public job board</span></label><label><input type="radio" name="type" value="linkedin"><span>LinkedIn company</span></label></fieldset>
+    <fieldset class="seg" data-method><legend>Read through</legend><label><input type="radio" name="method" value="direct" checked><span>Direct</span></label><label><input type="radio" name="method" value="exa"><span>Exa search</span></label></fieldset>
+    <span class="note" data-src-hint>${esc(SRC_HINT.direct[1])}</span></div>`;
+}
+function syncSrcForm(f) {
+  const mode = srcMode(f);
+  f.querySelector('[data-method]').hidden = mode === 'linkedin';
+  f.querySelector('[data-src-hint]').textContent = SRC_HINT[mode][1] + (mode === 'linkedin' && !S.treg ? ' TREG_TOKEN isn\'t set on the Worker yet.' : mode === 'exa' && !S.exa ? ' EXA_API_KEY isn\'t set on the Worker yet.' : '');
+  f.elements.url.placeholder = SRC_HINT[mode][0];
+  f.elements.url.closest('label').firstChild.textContent = mode === 'linkedin' ? 'LinkedIn company page' : 'Job-board link';
+}
+// The "Read through" cell: treg for LinkedIn; a Direct / Exa switch for public boards (options the link can't use are off).
+function readCell(s) {
+  if (s.config?.kind === 'linkedin') return `<span class="chip">${s.config.via === 'apify' ? 'Apify' : 'treg'}</span>`;
+  const cur = s.config?.kind === 'exa' ? 'exa' : 'direct', ms = s.methods || [cur];
+  const b = (m, t) => `<button type="button" data-act="method" data-id="${esc(s.id)}" data-m="${m}" aria-pressed="${cur === m}"${!ms.includes(m) ? ` disabled title="${m === 'direct' ? 'This board can\'t be read directly' : 'Exa search can\'t apply this link\'s filters'}"` : ''}>${t}</button>`;
+  return `<div class="seg sm" role="group" aria-label="Read through">${b('direct', 'Direct')}${b('exa', 'Exa')}</div>`;
+}
 function sourcesTable(srcs, showComp) {
   if (!srcs.length) return '<p class="empty">No sources yet. Add a job-board link below.</p>';
-  return `<table><thead><tr><th>Page</th>${showComp ? '<th>Company</th>' : ''}<th>Postings</th><th>Last checked</th><th>Next check</th><th>Status</th><th></th></tr></thead><tbody>${srcs.map((s) => {
+  return `<table><thead><tr><th>Page</th>${showComp ? '<th>Company</th>' : ''}<th>Read through</th><th>Postings</th><th>Checked</th><th>Status</th><th></th></tr></thead><tbody>${srcs.map((s) => {
     const c = comp(s.competitor_id), js = S.jobs.filter((j) => j.source_id === s.id && open(j));
     const pend = js.filter((j) => j.status === 'pending').length, fail = js.filter((j) => j.status === 'failed').length;
     const st = s.run ? '<span class="st w">LinkedIn search running</span>' : s.last_error ? `<span class="st e" title="${esc(s.last_error)}">Can't read</span>` : s.status === 'paused' ? '<span class="st p">Paused</span>' : '<span class="st w">Watching</span>';
     const busy = S.busy[s.id];
     return `<tr><td><b>${esc(s.label || host(s.url))}</b><a class="lk sm" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a>${s.last_error ? `<span class="err sm">${esc(s.last_error)}</span>` : ''}</td>
       ${showComp ? `<td>${c ? `<a href="#c/${esc(c.id)}">${esc(c.name)}</a>` : '–'}</td>` : ''}
+      <td>${readCell(s)}</td>
       <td>${js.length}${pend ? `<br><span class="note">${pend} waiting</span>` : ''}${fail ? `<br><span class="err sm">${fail} failed</span>` : ''}</td>
-      <td>${ago(s.last_checked_at)}</td><td>${s.status === 'paused' ? '–' : until(s.next_check_at)}</td><td>${st}</td>
-      <td class="act"><button class="btn sm" data-act="refresh" data-id="${esc(s.id)}"${busy ? ' disabled' : ''}>${esc(busy?.text || 'Refresh now')}${busy ? `<i class="pg" style="width:${busy.pct || 5}%"></i>` : ''}</button>
+      <td>${ago(s.last_checked_at)}${s.status === 'paused' ? '' : `<br><span class="note">Next: ${until(s.next_check_at).replace(/^I/, 'i')}</span>`}</td><td>${st}</td>
+      <td class="act"><div class="acts"><button class="btn sm" data-act="refresh" data-id="${esc(s.id)}"${busy ? ' disabled' : ''}>${esc(busy?.text || 'Refresh now')}${busy ? `<i class="pg" style="width:${busy.pct || 5}%"></i>` : ''}</button>
         ${fail ? `<button class="btn sm" data-act="retry" data-id="${esc(s.id)}">Retry ${fail}</button>` : ''}
         <button class="btn sm ghost" data-act="pause" data-id="${esc(s.id)}">${s.status === 'paused' ? 'Resume' : 'Pause'}</button>
-        <button class="btn sm ghost" data-act="del-src" data-id="${esc(s.id)}" aria-label="Remove ${esc(s.label || s.url)}">Remove</button></td></tr>`;
+        <button class="btn sm ghost" data-act="del-src" data-id="${esc(s.id)}" aria-label="Remove ${esc(s.label || s.url)}">Remove</button></div></td></tr>`;
   }).join('')}</tbody></table>`;
 }
 function pageSources() {
   const total = S.sources.length, paused = S.sources.filter((s) => s.status === 'paused').length;
-  return `<div class="top"><div><h1>Sources</h1><p>Job-board links being watched. Each is read when added, then every 7 days. New postings are read as they appear; postings that disappear are kept and marked “No longer listed”.</p></div></div>
-    <form class="card addf" id="f-src"><label>Job-board link<input type="url" name="url" required placeholder="https://www.spacex.com/careers/jobs?programs=…  ·  linkedin.com/company/mercor-ai  ·  jobs.ashbyhq.com/…  ·  job-boards.greenhouse.io/…"></label>
+  return `<div class="top"><div><h1>Sources</h1><p>Job boards and LinkedIn company pages being watched. Each is read when added, then every 7 days. New postings are read as they appear; postings that disappear are kept and marked “No longer listed”.</p></div></div>
+    <form class="card addf" id="f-src">${srcToggles()}<label>Job-board link<input type="url" name="url" required placeholder="${esc(SRC_HINT.direct[0])}"></label>
       <label>Company<select name="competitor_id" required>${S.competitors.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}<option value="__new">New company…</option></select></label>
       <button class="btn p">Add and read</button>
       <label id="new-comp" hidden style="grid-column:1/-1">New company's name<input type="text" name="new_name" maxlength="80"></label>
-      <p class="note" style="grid-column:1/-1">Supported: SpaceX careers pages (with their filters), LinkedIn company pages (their job posts, through Apify), Mercor's explore page (through Exa's search index), Greenhouse, Ashby and Lever boards.</p></form>
+</form>
     <section class="sec"><div class="top"><h2>Watched</h2><p class="note">${total} source${total === 1 ? '' : 's'}${paused ? `, ${paused} paused` : ''}. Checked every 7 days.</p></div><div class="card tw">${sourcesTable(S.sources, true)}</div></section>`;
 }
 
@@ -668,7 +701,7 @@ async function refresh(sid, retry = false) {
     if (S.ready) read = await readAll(sid);
     delete S.busy[sid];
     await load();
-    toast(r ? `${r.found} postings found · ${r.added} new${r.closed ? ` · ${r.closed} no longer listed` : ''}${read ? ` · ${read} read` : ''}${r.cost != null ? ` · Apify $${(+r.cost).toFixed(2)}` : ''}` : `${read} read`);
+    toast(r ? `${r.found} postings found · ${r.added} new${r.closed ? ` · ${r.closed} no longer listed` : ''}${read ? ` · ${read} read` : ''}${r.cost != null ? ` · cost $${(+r.cost).toFixed(3)}` : ''}` : `${read} read`);
   } catch (e) { delete S.busy[sid]; await load(); toast(e.message); }
 }
 
@@ -722,6 +755,16 @@ document.addEventListener('click', async (e) => {
     try { await call(`/api/watches/${encodeURIComponent(id)}`, { method: 'DELETE' }); await load(); toast('Removed'); } catch (err) { toast(err.message); }
     return;
   }
+  if (act === 'method') {
+    const s = S.sources.find((x) => x.id === id), m = t.dataset.m;
+    if (!s || (s.config?.kind === 'exa' ? 'exa' : 'direct') === m) return;
+    try {
+      await call(`/api/sources/${encodeURIComponent(id)}`, { method: 'PATCH', body: { method: m } });
+      await load(); toast(m === 'exa' ? 'Now read through Exa search. Checking it…' : 'Now read directly. Checking it…');
+      return refresh(id);
+    } catch (err) { toast(err.message); }
+    return;
+  }
   if (act === 'refresh') return refresh(id);
   if (act === 'retry') return refresh(id, true);
   if (act === 'pause') {
@@ -744,6 +787,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.q
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.name === 'kind' && t.closest('#f-watch')) { const h = KIND_HELP[t.value] || ['What to watch', '']; $('#w-what').textContent = h[0]; t.form.target.placeholder = h[1]; t.form.label.closest('label').hidden = !['li_person', 'x_person', 'website'].includes(t.value); return; }
+  if ((t.name === 'type' || t.name === 'method') && t.closest('#f-src')) { syncSrcForm(t.form); return; }
   if (t.name === 'competitor_id' && t.closest('#f-src')) { const nc = $('#new-comp'); if (nc) { nc.hidden = t.value !== '__new'; nc.querySelector('input').required = t.value === '__new'; } return; }
   if (!t.dataset.f) return;
   const f = S.filt[t.dataset.k];
@@ -782,7 +826,7 @@ document.addEventListener('submit', async (e) => {
       let cid = fd.competitor_id;
       if (cid === '__new') cid = (await call('/api/competitors', { method: 'POST', body: { name: fd.new_name } })).competitor.id;
       btn.textContent = 'Checking the board…';
-      const r = await call('/api/sources', { method: 'POST', body: { competitor_id: cid, url: fd.url, label: fd.label } });
+      const r = await call('/api/sources', { method: 'POST', body: { competitor_id: cid, url: fd.url, label: fd.label, type: fd.type, method: fd.type === 'linkedin' ? undefined : fd.method } });
       await load();
       if (r.error) toast(`Added, but the board couldn't be read: ${r.error}`);
       else if (r.listing?.running) { toast('LinkedIn search started on Apify. It usually takes a few minutes.'); S.tried = (S.tried || new Set()).add(r.source.id); refreshRunning(r.source.id, r.listing); }
