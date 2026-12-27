@@ -275,3 +275,11 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - the rules are versioned, so old labels are redone on re-read;
   - the bulk bar has "Select the n marked not a data role".
 - 77 of 77 tests pass, and it was pushed. **To fix the existing labels:** on a company page, untick "Tutor and trainer roles only", click "Select the n marked not a data role", then press "Read selected".
+
+## 18. Turing on LinkedIn (27 Dec 2026, 18:01 IST)
+
+- **Asked:** backfill Turing's LinkedIn jobs and add the source.
+- **Built:** `test/backfill_linkedin.py` (count, pull, then load), for any company.
+- **Result:** 114 unique Turing jobs (LinkedIn listed 158 across US, India, Canada and UK, with repeats), all remote expert roles, descriptions included, for $0.131 in treg. Loaded into the live database as "LinkedIn jobs · turingcom" (through treg, checked every 7 days), with 114 postings waiting to be read.
+- **To read them:** open Turing's company page, untick "Tutor and trainer roles only", click "Select the 114 not read", then press "Read selected".
+- The weekly LinkedIn check runs on the Worker and needs `TREG_TOKEN` there.
