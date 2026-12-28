@@ -9,6 +9,8 @@
 //   li_person   a key person's LinkedIn        treg.linkedin.user.posts
 //   x_person    a key person's X handle        treg.x.user.posts
 //   website     a page on the company's site   fetched directly (public pages only), compared with the last copy
+//   grok_news   the company name (+ @handles)  xAI Grok (XAI_API_KEY), live web search and X search over the last 7 days:
+//               dated items, each with the source link Grok visited (items citing a page it didn't visit are dropped)
 //
 // The model (analyse.js chatJSON) only sorts items: is it about this company, and which signal type. It writes no
 // commentary; each signal shows the item's own text and a link to it.
@@ -26,6 +28,7 @@ export const KINDS = {
   li_person: { label: 'Key person · LinkedIn', what: 'A founder\'s or leader\'s LinkedIn posts', endpoint: 'treg.linkedin.user.posts' },
   x_person: { label: 'Key person · X', what: 'A founder\'s or leader\'s posts on X', endpoint: 'treg.x.user.posts' },
   website: { label: 'Website page', what: 'Changes to a page on the company\'s site', endpoint: null },
+  grok_news: { label: 'Recent news (Grok, live)', what: 'Live web and X search for the last 7 days, summarised with a source link per item', endpoint: 'xai.responses' },
 };
 
 export class SignalError extends Error { constructor(msg, status = 400) { super(msg); this.status = status; } }
@@ -38,6 +41,11 @@ export function checkWatch(kind, rawTarget, rawLabel) {
   const label = s(rawLabel, 80);
   if (!t) throw new SignalError('Fill in what to watch.');
   if (kind === 'news' || kind === 'papers') return { target: t.slice(0, 120), label: label || t.slice(0, 80) };
+  if (kind === 'grok_news') {
+    const handles = [...t.matchAll(/@(\w{1,15})/g)].map((m) => m[1]).slice(0, 20), name = t.replace(/@\w{1,15}/g, '').replace(/\s+/g, ' ').trim();
+    if (!name) throw new SignalError('Give the company name, optionally followed by X handles, like: Mercor @mercor_ai');
+    return { target: [name.slice(0, 80), ...handles.map((h) => `@${h}`)].join(' '), label: label || name.slice(0, 80) };
+  }
   if (kind === 'funding') {
     t = t.replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].toLowerCase();
     if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(t)) throw new SignalError('Give the company\'s domain, like mercor.com');
@@ -69,7 +77,7 @@ export function checkWatch(kind, rawTarget, rawLabel) {
 
 // The watches a new company starts with: news and papers by its name, funding by its domain.
 export function defaultWatches(company) {
-  const out = [{ kind: 'news', target: company.name, label: company.name }, { kind: 'papers', target: company.name, label: company.name }];
+  const out = [{ kind: 'news', target: company.name, label: company.name }, { kind: 'papers', target: company.name, label: company.name }, { kind: 'grok_news', target: company.name, label: company.name }];
   if (company.website) { try { out.push({ kind: 'funding', ...checkWatch('funding', company.website) }); } catch {} }
   return out;
 }
@@ -122,6 +130,7 @@ export function normItem(o) {
 async function fetchWatch(env, w, company) {
   const k = w.kind;
   if (k === 'website') return fetchWebsite(w);
+  if (k === 'grok_news') return fetchGrok(env, w, company);
   if (k === 'funding') {
     const r = await treg(env, KINDS.funding.endpoint, { query: { website: w.target, perPage: '25', page: '0' } });
     const rounds = Array.isArray(r.body?.fundingRounds) ? r.body.fundingRounds : itemsOf(r.body);
@@ -155,6 +164,73 @@ async function fetchWatch(env, w, company) {
   if (k === 'li_person' || k === 'x_person') for (const x of items) { x.type = 'Key people posts'; x.author = x.author || w.label; }
   if (k === 'papers') for (const x of items) x.type = 'Papers & benchmarks'; // the model still checks each paper is about the company
   return { cost: r.cost, items, sorted: k === 'li_person' || k === 'x_person' };
+}
+
+// ---- Recent news through xAI Grok: one Responses API request with live web search and X search (last 7 days).
+// Grok returns JSON items; each must cite a page Grok actually visited (its citations), or it's dropped. The cost is worked
+// out from the usage counts Grok reports (tokens, web searches, X posts and profiles fetched) at xAI's listed prices.
+export const GROK = { url: 'https://api.grok.com/v1/responses', model: 'grok-4.3', inUsd: 1.25, cachedUsd: 0.20, outUsd: 2.5, webCall: 0.005, xPost: 0.005, xUser: 0.01, maxTurns: 3 };
+const ymd = (t) => new Date(t).toISOString().slice(0, 10);
+export function grokRequest(w, company, now = Date.now(), model = GROK.model) {
+  const handles = [...w.target.matchAll(/@(\w{1,15})/g)].map((m) => m[1]);
+  const name = w.target.replace(/@\w{1,15}/g, '').trim() || company.name;
+  const from = ymd(now - 7 * 86400000), to = ymd(now + 86400000);
+  const x = { type: 'x_search', from_date: from, to_date: to };
+  if (handles.length) x.allowed_x_handles = handles;
+  const prompt = `Find what happened with ${name}${company.website ? ` (${company.website})` : ''}, an AI training-data / AI data company, between ${from} and ${ymd(now)}: news, announcements, funding, product launches, partnerships or deals with AI labs, events and talks, research or benchmarks, notable hires or departures, and posts by the company or its leaders on X.
+Search the live web and X. Be careful with other companies or people of the same name.
+Rules: only facts stated in the sources; no opinions or predictions; every item must come from a page or post you actually opened, and its "url" must be that exact link; skip anything older than ${from}; at most 10 items, newest first; if nothing happened, return an empty list.
+Return ONLY this JSON: {"items":[{"date":"YYYY-MM-DD","title":"short factual headline","summary":"1-2 factual sentences","type":"one of: ${TYPES.join(' | ')}","url":"https://…","source":"web or x"}]}`;
+  return { model, input: [{ role: 'user', content: prompt }], tools: [{ type: 'web_search' }, x], max_turns: GROK.maxTurns };
+}
+export function grokCost(usage) {
+  const u = usage || {}, t = u.server_side_tool_usage_details || {};
+  const inTok = u.input_tokens ?? u.prompt_tokens ?? 0, cached = u.input_tokens_details?.cached_tokens ?? u.cached_prompt_text_tokens ?? 0;
+  const outTok = (u.output_tokens ?? u.completion_tokens ?? 0) + (u.output_tokens_details ? 0 : (u.reasoning_tokens ?? 0));
+  const usd = ((inTok - cached) * GROK.inUsd + cached * GROK.cachedUsd + outTok * GROK.outUsd) / 1e6
+    + (t.web_search_calls || 0) * GROK.webCall + (t.x_posts_fetched || 0) * GROK.xPost + (t.x_users_fetched || 0) * GROK.xUser;
+  return { usd: Math.round(usd * 10000) / 10000, web: t.web_search_calls || 0, xPosts: t.x_posts_fetched || 0, xUsers: t.x_users_fetched || 0, inTok, outTok };
+}
+// The answer text and every link Grok visited or cited.
+export function grokParse(body) {
+  const texts = [], cited = new Set(Array.isArray(body?.citations) ? body.citations.map(String) : []);
+  for (const o of body?.output || []) if (o?.type === 'message') for (const c of o.content || []) if (c?.type === 'output_text') {
+    texts.push(String(c.text || ''));
+    for (const a of c.annotations || []) if (a?.url) cited.add(String(a.url));
+  }
+  const text = texts.join('\n') || String(body?.output_text || '');
+  const m = text.replace(/\[\[\d+\]\]\([^)]*\)/g, '').match(/\{[\s\S]*\}/);
+  let items = [];
+  try { items = JSON.parse(m ? m[0] : text)?.items || []; } catch { items = []; }
+  return { items: Array.isArray(items) ? items : [], cited, raw: text };
+}
+const sameLink = (a, b) => { const n = (u) => String(u).replace(/^https?:\/\/(www\.|mobile\.)?/, '').replace(/twitter\.com/, 'x.com').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase(); return n(a) === n(b); };
+async function fetchGrok(env, w, company) {
+  if (!env.XAI_API_KEY) throw new SignalError('XAI_API_KEY is not set on the Worker, so live news can\'t be read yet.', 503);
+  let res;
+  try {
+    res = await fetch(GROK.url, {
+      method: 'POST', headers: { authorization: `Bearer ${env.XAI_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify(grokRequest(w, company, Date.now(), env.GROK_MODEL || GROK.model)), signal: AbortSignal.timeout(120000),
+    });
+  } catch (e) { throw new SignalError(e?.name === 'TimeoutError' ? 'Grok didn\'t answer within 2 minutes. Try again.' : `Grok: ${e?.message || e}`, 502); }
+  let body = null; try { body = await res.json(); } catch {}
+  if (!res.ok) throw new SignalError(`Grok ${res.status}: ${body?.error?.message || body?.error || body?.message || res.statusText || 'request failed'}`.slice(0, 300), 502);
+  const { items, cited } = grokParse(body);
+  const cost = grokCost(body?.usage);
+  const since = Date.now() - 8 * 86400000;
+  let dropped = 0;
+  const out = [];
+  for (const x of items.slice(0, 12)) {
+    const url = typeof x?.url === 'string' && /^https?:\/\//.test(x.url) ? x.url : null;
+    // Only items whose link Grok actually visited or cited (when Grok reports its citations)
+    if (!url || (cited.size && ![...cited].some((c) => sameLink(c, url)))) { dropped++; continue; }
+    const date = dateOf(x.date);
+    if (date && Date.parse(date) < since) { dropped++; continue; }
+    out.push({ key: url, type: TYPES.includes(x.type) ? x.type : 'Other', title: s(x.title, 200), text: s(x.summary, 600), url, date,
+      author: x.source === 'x' ? 'X' : null });
+  }
+  return { cost: cost.usd, costDetail: cost, dropped, items: out, sorted: true };
 }
 
 // A public page, fetched directly and compared with the last copy. The first check only saves the copy.
@@ -228,7 +304,7 @@ export async function checkWatchNow(env, w, company) {
     }
     await db.prepare('UPDATE signal_watches SET last_checked_at = ?2, next_check_at = ?2 + 7 * 86400000, last_error = NULL, found = ?3, snapshot = COALESCE(?4, snapshot) WHERE id = ?1')
       .bind(w.id, now, items.length - skipped, got.snapshot ?? null).run();
-    return { watch: w.id, found: items.length, added, skipped, first: !!got.first, cost: got.cost ?? null };
+    return { watch: w.id, found: items.length, added, skipped, first: !!got.first, cost: got.cost ?? null, ...(got.costDetail ? { usage: got.costDetail, dropped: got.dropped } : {}) };
   } catch (e) {
     await db.prepare('UPDATE signal_watches SET last_checked_at = ?2, next_check_at = ?2 + 86400000, last_error = ?3 WHERE id = ?1').bind(w.id, now, String(e?.message || e).slice(0, 300)).run();
     return { watch: w.id, error: String(e?.message || e).slice(0, 300) };

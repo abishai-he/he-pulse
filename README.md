@@ -11,6 +11,7 @@ Intelligence on AI training companies: watches their job boards, reads every AI 
    - `OPENROUTER_API_KEY`: used to read postings with `openai/gpt-oss-120b`. Without it, postings are listed but not broken down.
    - `EXA_API_KEY`: needed for any source set to "Exa search" (Mercor always is). Without it, those sources show an error.
    - `TREG_TOKEN`: needed for Signals (news, papers, funding, LinkedIn and X posts), through treg.to. Website-page signals work without it.
+   - `XAI_API_KEY` (add it as a secret): live recent news for each company through xAI Grok (`grok-4.3` with live web search and X search, last 7 days). Roughly $0.03–0.20 a company a check.
    - `APIFY_TOKEN`: needed for LinkedIn company pages (job posts through Apify's `harvestapi~linkedin-job-search`). Apify's free plan may stop HarvestAPI actors after 10 runs; Starter ($19 a month) lifts that.
 4. **Check:** sign in. The SpaceXSI tutors source is read straight away, and the sidebar should say "Saved to the database" and "Reading postings with a model".
 

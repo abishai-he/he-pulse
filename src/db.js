@@ -65,8 +65,18 @@ export async function addDefaultWatches(env) {
     const stmts = defaultWatches(c).map((w) => db.prepare('INSERT OR IGNORE INTO signal_watches (id, competitor_id, kind, target, label, next_check_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)')
       .bind(`w-${crypto.randomUUID().slice(0, 8)}`, c.id, w.kind, w.target, w.label, now));
     stmts.push(db.prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?1, ?2)').bind(`sigdefaults:${c.id}`, String(now)));
+    stmts.push(db.prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?1, ?2)').bind(`siggrok:${c.id}`, String(now)));
     await db.batch(stmts);
   }
+  // Added 28 Dec 2026: the live news watch (Grok) for companies that got their defaults before it existed. Once per company.
+  const old = (await db.prepare("SELECT * FROM competitors WHERE id NOT IN (SELECT substr(k, 9) FROM meta WHERE k LIKE 'siggrok:%')").all()).results;
+  for (const c of old) await db.batch([
+    // paused where the company's other watches are all paused (companies not being read yet), watching otherwise
+    db.prepare(`INSERT OR IGNORE INTO signal_watches (id, competitor_id, kind, target, label, status, next_check_at, created_at)
+      VALUES (?1, ?2, 'grok_news', ?3, ?3, CASE WHEN EXISTS (SELECT 1 FROM signal_watches WHERE competitor_id = ?2 AND status = 'watching') OR NOT EXISTS (SELECT 1 FROM signal_watches WHERE competitor_id = ?2) THEN 'watching' ELSE 'paused' END, ?4, ?4)`)
+      .bind(`w-${crypto.randomUUID().slice(0, 8)}`, c.id, c.name, now),
+    db.prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?1, ?2)').bind(`siggrok:${c.id}`, String(now)),
+  ]);
 }
 
 const j = (t, d = null) => { try { return t ? JSON.parse(t) : d; } catch { return d; } };

@@ -143,7 +143,7 @@ async function body(request) {
 
 async function api(request, env, url) {
   const p = url.pathname, m = request.method;
-  if (p === '/api/ping') return json({ ok: true, model: MODEL, ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN, treg: !!env.TREG_TOKEN, db: !!env.DB, domains: DOMAINS });
+  if (p === '/api/ping') return json({ ok: true, model: MODEL, ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN, treg: !!env.TREG_TOKEN, xai: !!env.XAI_API_KEY, db: !!env.DB, domains: DOMAINS });
   const origin = request.headers.get('origin');
   if (origin && origin !== url.origin) return json({ error: 'Not allowed from this site.' }, 403);
   if (!env.DB) return json({ error: 'No database is connected (D1 binding DB).' }, 503);
@@ -151,7 +151,7 @@ async function api(request, env, url) {
   const db = env.DB;
   let r;
 
-  if (p === '/api/state') return m === 'GET' ? json({ ...(await loadState(env).then((st) => ({ ...st, sources: st.sources.map((x) => ({ ...x, methods: readMethods(x.url) })) }))), ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN, treg: !!env.TREG_TOKEN, kinds: KINDS }) : json({ error: 'Use GET.' }, 405);
+  if (p === '/api/state') return m === 'GET' ? json({ ...(await loadState(env).then((st) => ({ ...st, sources: st.sources.map((x) => ({ ...x, methods: readMethods(x.url) })) }))), ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN, treg: !!env.TREG_TOKEN, xai: !!env.XAI_API_KEY, kinds: KINDS }) : json({ error: 'Use GET.' }, 405);
 
   // Competitors
   if (p === '/api/competitors' && m === 'POST') {

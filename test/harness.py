@@ -7,7 +7,7 @@
 
 Usage: python3 -I test/harness.py   (writes screenshots to test/out/)
 """
-import json, os, re, sqlite3, sys, urllib.request, urllib.parse
+import json, os, re, sqlite3, sys, time, urllib.request, urllib.parse
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -210,6 +210,18 @@ def route_out(route):
                    {'url': 'https://joinhandshake.com/ai/opportunities', 'title': 'Opportunities', 'text': 'the index page, not a posting'},
                    {'url': 'https://joinhandshake.com/blog/ai-fellows', 'title': 'Blog', 'text': 'not a posting'}]
         return route.fulfill(status=200, content_type='application/json', body=json.dumps({'results': res, 'costDollars': {'total': 0.03}}))
+    if url.startswith('https://api.grok.com/v1/responses'):
+        body = json.loads(route.request.post_data); CALLS.setdefault('grok', []).append((route.request.headers.get('authorization'), body))
+        items = [{'date': time.strftime('%Y-%m-%d'), 'title': 'Mercor launches APEX-Agents benchmark', 'summary': 'Mercor released a benchmark for AI agents.', 'type': 'Papers & benchmarks', 'url': 'https://news.example/mercor-apex-agents', 'source': 'web'},
+                 {'date': time.strftime('%Y-%m-%d'), 'title': 'Made-up story', 'summary': 'Not from any page Grok opened.', 'type': 'Funding', 'url': 'https://invented.example/story', 'source': 'web'},
+                 {'date': '2025-01-01', 'title': 'Old news', 'summary': 'Too old.', 'type': 'Other', 'url': 'https://news.example/old', 'source': 'web'},
+                 {'date': time.strftime('%Y-%m-%d'), 'title': 'CEO post on hiring experts', 'summary': 'The CEO posted about hiring 1,000 experts.', 'type': 'Key people posts', 'url': 'https://twitter.com/BrendanFoody/status/1999', 'source': 'x'}]
+        text = '```json\n' + json.dumps({'items': items}) + '\n```'
+        out = {'id': 'resp_1', 'output': [{'type': 'web_search_call'}, {'type': 'message', 'content': [{'type': 'output_text', 'text': text, 'annotations': [
+                    {'type': 'url_citation', 'url': 'https://news.example/mercor-apex-agents', 'title': '1'}, {'type': 'url_citation', 'url': 'https://news.example/old', 'title': '2'},
+                    {'type': 'url_citation', 'url': 'https://x.com/BrendanFoody/status/1999', 'title': '3'}]}]}],
+               'usage': {'input_tokens': 20000, 'output_tokens': 800, 'server_side_tool_usage_details': {'web_search_calls': 2, 'x_search_calls': 1, 'x_posts_fetched': 10, 'x_users_fetched': 0}}}
+        return route.fulfill(status=200, content_type='application/json', body=json.dumps(out))
     if url.startswith('https://openrouter.ai/'):
         CALLS.setdefault('reasoning', set()).add(json.dumps(json.loads(route.request.post_data).get('reasoning')))
         return route.fulfill(status=200, content_type='application/json', body=json.dumps(fake_model(json.loads(route.request.post_data))))
@@ -520,8 +532,8 @@ def main():
 
         # ---- Signals: separate from jobs; default watches; treg.to sources; website changes; sorting; no duplicates
         dw = sql("SELECT kind, target FROM signal_watches WHERE competitor_id = 'spacexsi' ORDER BY kind", [], 'all')['results']
-        check('Every company gets default signal watches (news and papers by name, funding by domain)',
-              [(w['kind'], w['target']) for w in dw] == [('funding', 'spacex.com'), ('news', 'SpaceXSI'), ('papers', 'SpaceXSI')], json.dumps(dw))
+        check('Every company gets default signal watches (news and papers by name, funding by domain, live news through Grok)',
+              [(w['kind'], w['target']) for w in dw] == [('funding', 'spacex.com'), ('grok_news', 'SpaceXSI'), ('news', 'SpaceXSI'), ('papers', 'SpaceXSI')], json.dumps(dw))
         mer = pg.evaluate("async () => (await (await fetch('/api/competitors', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Mercor', website: 'mercor.com' }) })).json()).competitor.id")
         add = lambda kind, target, label='': pg.evaluate("async ([c, k, t, l]) => { const r = await fetch('/api/watches', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ competitor_id: c, kind: k, target: t, label: l }) }); return [r.status, await r.json()]; }", [mer, kind, target, label])
         r1 = [add('li_person', 'https://www.linkedin.com/in/someone-founder/', 'A Founder'), add('x_person', '@somefounder', 'A Founder'), add('li_company', 'https://www.linkedin.com/company/mercor-ai/posts'), add('website', 'https://example-ai.test/pricing')]
@@ -716,6 +728,27 @@ def main():
         rk = json.loads(sql("SELECT fields FROM jobs WHERE id = ?", [pj[0]['id']], 'all')['results'][0]['fields'])
         check('"Select the n marked not a data role" picks them; reading again redoes an old-rules breakdown but keeps one made under the current rules',
               ndt == f'Select the {len(nd_ids)} marked not a data role' and sorted(picked) == nd_ids and CALLS['openrouter'] - n_model == 1 and rk.get('rules_v') == 2, json.dumps([ndt, picked, CALLS['openrouter'] - n_model, rk.get('rules_v')]))
+
+        # ---- live news through Grok: web + X search for the last 7 days; uncited and old items dropped; cost from usage
+        mg = sql("SELECT id FROM competitors WHERE name = 'Handshake'", [], 'all')['results'][0]['id']
+        gw = pg.evaluate("async ([c]) => { const r = await fetch('/api/watches', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ competitor_id: c, kind: 'grok_news', target: 'Mercor @mercor_ai @BrendanFoody' }) }); return [r.status, await r.json()]; }", [mg])
+        nokey = pg.evaluate("async (id) => (await (await fetch('/api/signals/refresh', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ watch_id: id }) })).json()).results[0]", gw[1]['watch']['id'])
+        pg.evaluate("window.__env.XAI_API_KEY = 'test-xai'")
+        gr = pg.evaluate("async (id) => (await (await fetch('/api/signals/refresh', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ watch_id: id }) })).json()).results[0]", gw[1]['watch']['id'])
+        auth, req = CALLS['grok'][-1]
+        xs = next((t for t in req['tools'] if t['type'] == 'x_search'), {})
+        check('Grok watch: target tidied (name + X handles); without XAI_API_KEY it says so and nothing is spent',
+              gw[0] == 200 and gw[1]['watch']['target'] == 'Mercor @mercor_ai @BrendanFoody' and gw[1]['watch']['label'] == 'Mercor' and 'XAI_API_KEY' in (nokey.get('error') or '') and len(CALLS['grok']) == 1, json.dumps([gw, nokey]))
+        check('Grok request: grok-4.3, live web search + X search limited to the last 7 days and the given handles, max 3 turns, key as Bearer',
+              auth == 'Bearer test-xai' and req['model'] == 'grok-4.3' and {'type': 'web_search'} in req['tools'] and xs.get('allowed_x_handles') == ['mercor_ai', 'BrendanFoody']
+              and len(xs.get('from_date', '')) == 10 and xs['from_date'] < xs['to_date'] and req['max_turns'] == 3 and 'Mercor' in req['input'][0]['content'], json.dumps(req)[:300])
+        gs = sql("SELECT title, url, type, author, published_at FROM signals WHERE watch_id = ? ORDER BY title", [gw[1]['watch']['id']], 'all')['results']
+        check('Grok items: kept only if cited and from the last 7 days (an invented link and an old story dropped); X links matched across twitter.com/x.com',
+              [g['title'] for g in gs] == ['CEO post on hiring experts', 'Mercor launches APEX-Agents benchmark'] and gr.get('dropped') == 2 and gs[0]['author'] == 'X' and gs[1]['type'] == 'Papers & benchmarks', json.dumps([gs, gr.get('dropped')]))
+        check('Grok cost is worked out from its usage: 20k in, 800 out at $1.25/$2.50 per 1M + 2 web searches + 10 X posts = $0.087',
+              abs((gr.get('cost') or 0) - 0.087) < 1e-6 and gr['usage']['web'] == 2 and gr['usage']['xPosts'] == 10, json.dumps(gr))
+        gst = sql("SELECT kind, status FROM signal_watches WHERE kind = 'grok_news' AND competitor_id IN ('spacexsi')", [], 'all')['results']
+        check('Existing companies get the Grok watch once (on where their other watches are on)', gst == [{'kind': 'grok_news', 'status': 'watching'}], json.dumps(gst))
 
         # ---- dark mode toggle: switches the theme, relabels the button, remembers the choice
         pg.evaluate("document.documentElement.dataset.theme = 'light'; localStorage.removeItem('hep-theme')")

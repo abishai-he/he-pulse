@@ -283,3 +283,11 @@ The project spec is `spec.md`, which has its own change log. This file covers th
 - **Result:** 114 unique Turing jobs (LinkedIn listed 158 across US, India, Canada and UK, with repeats), all remote expert roles, descriptions included, for $0.131 in treg. Loaded into the live database as "LinkedIn jobs · turingcom" (through treg, checked every 7 days), with 114 postings waiting to be read.
 - **To read them:** open Turing's company page, untick "Tutor and trainer roles only", click "Select the 114 not read", then press "Read selected".
 - The weekly LinkedIn check runs on the Worker and needs `TREG_TOKEN` there.
+
+## 19. Live news through Grok (28 Dec 2026, 12:40 IST)
+
+- **Asked:** add Grok's API to fetch recent news live for each company; check the "about 2,000 chats for $5" claim.
+- **Checked (xAI's official pricing):** true for plain chats only. Live search costs extra: web search $0.005 a call, X search $0.005 a post returned, plus tokens for the pages read. About $0.03–0.06 a company on web only, about $0.10–0.20 with X (about 25–50 checks per $5). Exa was compared (cheaper, with a $10 monthly free credit, but it works from an index); the user chose Grok for live, current results.
+- **Built:** the "Recent news (Grok, live)" watch. It runs `grok-4.3` with live web and X search over the last 7 days, capped at 3 rounds, and returns up to 10 dated items, each with its source link. Items citing pages Grok didn't open are dropped, and so are items older than the window. Each check's cost is shown. It's added to every company, and paused where that company's watches are paused.
+- **To turn on:** in Cloudflare, add `XAI_API_KEY` as a secret. Then press Check now on a company's Recent news watch (Signals tab) to see a real result and cost.
+- 82 of 82 tests pass, and it was pushed.

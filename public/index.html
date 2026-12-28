@@ -243,7 +243,7 @@ async function call(path, opts = {}) {
 async function load() {
   try {
     const st = await call('/api/state');
-    Object.assign(S, { competitors: st.competitors, sources: st.sources, jobs: st.jobs, watches: st.watches || [], signals: st.signals || [], kinds: st.kinds || {}, ready: st.ready, exa: st.exa, apify: st.apify, treg: st.treg, db: true, error: null });
+    Object.assign(S, { competitors: st.competitors, sources: st.sources, jobs: st.jobs, watches: st.watches || [], signals: st.signals || [], kinds: st.kinds || {}, ready: st.ready, exa: st.exa, apify: st.apify, treg: st.treg, xai: st.xai, db: true, error: null });
   } catch (e) { S.db = false; S.error = e.message; }
   render();
   // Companies with a website but no logo yet (added before logos existed): fetch once
@@ -557,6 +557,7 @@ const KIND_HELP = {
   news: ['Search words', 'The company name, e.g. Mercor'], papers: ['Search words', 'The company or benchmark name, e.g. APEX Mercor'],
   funding: ['Company domain', 'mercor.com'], li_company: ['LinkedIn company page', 'https://www.linkedin.com/company/mercor-ai'],
   li_person: ['Their LinkedIn profile', 'https://www.linkedin.com/in/…'], x_person: ['Their X handle', '@handle'], website: ['Page link', 'https://company.com/blog'],
+  grok_news: ['Company name (+ X handles, optional)', 'Mercor @mercor_ai @BrendanFoody'],
 };
 const sigDate = (g) => g.published_at || (g.found_at ? new Date(g.found_at).toISOString() : null);
 function signalRow(g, showComp) {
@@ -603,6 +604,7 @@ function pageCompanySignals(c) {
     <section class="sec"><div class="top"><div><h2>Watching</h2><p>What's watched for ${esc(c.name)}: news, papers, funding, LinkedIn and X posts from key people, and website pages. Each is checked every 7 days.</p></div>
       <button class="btn p" data-act="sigall" data-id="${esc(c.id)}"${busy ? ' disabled' : ''}>${busy ? esc(busy.text || 'Checking…') : 'Check all now'}</button></div>
       ${S.treg ? '' : '<p class="note err" style="margin-bottom:10px">No treg.to key on the Worker (TREG_TOKEN): news, papers, funding and posts can\'t be read yet. Website pages still work.</p>'}
+      ${S.xai ? '' : '<p class="note err" style="margin-bottom:10px">No Grok key on the Worker (XAI_API_KEY): live news can\'t be read yet.</p>'}
       <div class="card tw">${watchTable(ws)}</div>
       <form class="card addw" id="f-watch" style="margin-top:12px"><input type="hidden" name="competitor_id" value="${esc(c.id)}">
         <label>Watch<select name="kind">${kinds.map(([k, v]) => `<option value="${esc(k)}"${k === 'li_person' ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
@@ -785,7 +787,8 @@ document.addEventListener('click', async (e) => {
       const r = await call('/api/signals/refresh', { method: 'POST', body: act === 'wcheck' ? { watch_id: id } : { competitor_id: id } });
       const errs = r.results.filter((x) => x.error);
       delete S.busy[k]; await load();
-      toast(`${r.added} new signal${r.added === 1 ? '' : 's'}${errs.length ? ` · ${errs.length} couldn't be read` : ''}${r.results.some((x) => x.first) ? ' · website copy saved; changes show from the next check' : ''}`);
+      const gk = r.results.filter((x) => x.usage), gusd = gk.reduce((a, x) => a + (x.cost || 0), 0);
+      toast(`${r.added} new signal${r.added === 1 ? '' : 's'}${gk.length ? ` · Grok $${gusd.toFixed(3)} (${gk.reduce((a, x) => a + x.usage.web, 0)} web searches, ${gk.reduce((a, x) => a + x.usage.xPosts, 0)} X posts)` : ''}${gk.some((x) => x.dropped) ? ` · ${gk.reduce((a, x) => a + (x.dropped || 0), 0)} uncited dropped` : ''}${errs.length ? ` · ${errs.length} couldn't be read` : ''}${r.results.some((x) => x.first) ? ' · website copy saved; changes show from the next check' : ''}`);
     } catch (err) { delete S.busy[k]; await load(); toast(err.message); }
     return;
   }
