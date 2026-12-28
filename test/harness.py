@@ -786,7 +786,7 @@ def main():
         pg.goto(ORIGIN + f'/#c/{mg}'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('.snap')
         snap = pg.inner_text('.snap')
         check('Snapshot: Grok\'s cited news (newest first) with its last check and cost, and a Check now button',
-              'Mercor launches APEX-Agents benchmark' in snap and 'CEO post on hiring experts' in snap and 'Made-up story' not in snap and '$0.087' in snap and 'checked today' in snap
+              'Mercor launches APEX-Agents benchmark' in snap and 'CEO post on hiring experts' in snap and 'Leader on X' in snap and 'Made-up story' not in snap and '$0.087' in snap and 'checked today' in snap
               and pg.locator('.snap [data-act=wcheck]').count() == 1, snap[-500:])
         check('Snapshot: hiring in the last 7 days and the open total; coverage gaps listed (no LinkedIn source)',
               'new tutor posting' in snap and 'open' in snap and 'Not covered:' in snap and 'LinkedIn jobs not watched' in snap, snap[-300:])

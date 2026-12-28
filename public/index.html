@@ -481,7 +481,7 @@ function snapshot(c) {
         ${paid ? `<p class="sm">Highest pay listed: <b>${esc(paid.p.text)}</b> · <button type="button" class="lnk" data-goto="${esc(paid.j.id)}">${esc(paid.j.title)}</button></p>` : ''}
         ${!data.length ? '<p class="note">No tutor postings read yet.</p>' : ''}</div>
       <div><h3>Recent news${news.length ? '' : other.length ? ' (from other watches, last 14 days)' : ''}</h3>
-        ${shown.length ? `<ul>${shown.map((g) => `<li><span class="d">${esc(fmt(sigDate(g)).replace(/ \d{4}$/, ''))}</span><span>${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.title || (g.text || '').slice(0, 120))}</a>` : esc(g.title || '')}<small>${esc([g.type, g.url && host(g.url)].filter(Boolean).join(' · '))}</small></span></li>`).join('')}</ul>`
+        ${shown.length ? `<ul>${shown.map((g) => `<li><span class="d">${esc(fmt(sigDate(g)).replace(/ \d{4}$/, ''))}</span><span>${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.title || (g.text || '').slice(0, 120))}</a>` : esc(g.title || '')}<small>${esc([g.type, g.author, g.url && host(g.url)].filter(Boolean).join(' · '))}</small></span></li>`).join('')}</ul>`
           : `<p class="note">No news in the last 7 days${gw && !gw.last_checked_at ? ' yet: live news hasn\'t been checked' : ''}.</p>`}
         ${newsFoot}</div></div>
     ${gaps.length ? `<div class="gaps"><span>Not covered:</span>${gaps.map((g) => `<span class="chip w">${esc(g)}</span>`).join('')}</div>` : ''}
