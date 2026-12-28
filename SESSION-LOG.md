@@ -302,3 +302,13 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - Nothing is spent to view it.
 - The chat idea is kept for later, with a per-question cost cap if built.
 - 85 of 85 tests pass, and it was pushed. Real news appears after `XAI_API_KEY` is added and a company's live news is checked.
+
+## 21. Signals stored with timestamps (28 Dec 2026, 13:20 IST)
+
+- **Asked:** make sure signals are stored in the database with date stamps.
+- **Checked (live database):** they were. Mercor's first Grok check (28 Dec 2026, 07:45 UTC, $0.16) saved 2 items, published 22 and 24 Dec, each with its found time. But only each watch's latest check was kept.
+- **Added:**
+  - a `signal_checks` log, one row per check: time, counts, cost, usage, error and Grok's raw answer;
+  - `check_id` and `last_seen_at` on each signal;
+  - a Check history table on each company's Signals tab, with spend totals.
+- Mercor's earlier check was back-filled into the log. 88 of 88 tests pass, and it was pushed.
