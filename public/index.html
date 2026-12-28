@@ -146,6 +146,15 @@ td .lk{display:block;max-width:260px;overflow:hidden;text-overflow:ellipsis;whit
 td.act{text-align:right;white-space:nowrap}td.act .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;min-width:150px;max-width:240px;margin-left:auto}
 .st{font-size:13px;font-weight:500;white-space:nowrap}.st.w{color:var(--ok)}.st.p{color:var(--mut)}.st.e{color:var(--hot)}
 .tw{overflow-x:auto}
+.snap{padding:20px 22px;display:grid;gap:16px;margin-top:22px}.snap .sh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.snap .sg2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:18px 28px}.snap h3{font-size:13.5px;font-weight:500;color:var(--mut);margin-bottom:8px}
+.snap .big{font-size:15px;margin-bottom:10px}.snap .big b{font:400 26px/1 var(--serif);margin-right:4px}.snap .rw{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.snap ul{list-style:none;margin:0;padding:0;display:grid;gap:9px}.snap li{display:grid;grid-template-columns:62px minmax(0,1fr);gap:10px;font-size:14px;align-items:baseline}
+.snap li .d{color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums}.snap li a{color:var(--ink);font-weight:500;text-decoration:none}.snap li a:hover{color:var(--blue);text-decoration:underline}
+.snap li small{color:var(--mut);margin-left:6px}.snap .ft{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin-top:12px;font-size:13px;color:var(--mut)}
+.lnk{all:unset;color:var(--blue);cursor:pointer;text-decoration:underline;text-underline-offset:3px}.lnk:focus-visible{outline:2px solid var(--blue)}
+.snap .gaps{display:flex;gap:6px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line);padding-top:12px;font-size:13px;color:var(--mut)}
+@container m (max-width:900px){.snap .sg2{grid-template-columns:minmax(0,1fr)}}
 .seg{display:inline-flex;border:1px solid var(--edge);border-radius:9px;padding:2px;gap:2px;margin:0;background:var(--wash)}.seg legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .seg label{display:block!important;margin:0}.seg input{position:absolute;opacity:0;pointer-events:none}
 .seg span,.seg button{display:inline-flex;align-items:center;min-height:34px;padding:0 13px;border-radius:7px;font-size:14px;font-weight:500;color:var(--mut);cursor:pointer;border:0;background:none;white-space:nowrap}
@@ -430,12 +439,61 @@ function companyHead(c, tab) {
   return `<div class="ph">${tile(c, 'l')}<div><h1>${esc(c.name)}</h1><p class="mut">${c.website ? `<a href="${esc(c.website)}" target="_blank" rel="noopener">${esc(host(c.website))}</a> · ` : ''}${srcs.length} source${srcs.length === 1 ? '' : 's'} watched</p></div>${menu(c.id, c.name, 'del-comp')}</div>
     <nav class="tabs" aria-label="${esc(c.name)}"><a href="#c/${esc(c.id)}"${tab === 'jobs' ? ' aria-current="page"' : ''}>Jobs <em>${jobsOf(c.id).length}</em></a><a href="#c/${esc(c.id)}/signals"${tab === 'signals' ? ' aria-current="page"' : ''}>Signals <em>${nSig}</em></a></nav>`;
 }
+// ---------- Snapshot: the top of each company page. Only what's already collected (no model call, nothing spent to view):
+// this week's hiring from its postings, the latest cited news from the live news watch (Grok), and what isn't covered.
+const payOf = (j) => { const p = j.fields?.pay; if (!p || (p.max == null && p.min == null)) return null; const v = p.max ?? p.min;
+  const per = { hour: 'hr', hourly: 'hr', year: 'yr', yearly: 'yr', annual: 'yr', month: 'mo', task: 'task', week: 'wk', day: 'day' }[String(p.interval || '').toLowerCase()] || p.interval;
+  const cur = !p.currency || /usd|\$/i.test(p.currency) ? '$' : `${p.currency} `;
+  return { v, perHour: /hr/.test(per || ''), text: `${cur}${Number(v).toLocaleString('en-US')}${per ? `/${per}` : ''}` }; };
+function snapshot(c) {
+  const since = Date.now() - 7 * DAY;
+  const openJobs = jobsOf(c.id).filter(open), data = openJobs.filter(isData);
+  const fresh = openJobs.filter((j) => Date.parse(j.posted_at) >= since), freshData = fresh.filter(isData);
+  const basis = freshData.length ? freshData : data;
+  const doms = tally(basis.map((j) => j.fields?.domain).filter(Boolean)).slice(0, 3);
+  const asks = tally(basis.flatMap((j) => j.fields?.specifics || [])).slice(0, 6);
+  const paid = basis.map((j) => ({ j, p: payOf(j) })).filter((x) => x.p).sort((a, b) => (b.p.perHour - a.p.perHour) || (b.p.v - a.p.v))[0];
+  // the company's live news watch: the most recently checked if there are several, else one that's on
+  const gw = S.watches.filter((w) => w.competitor_id === c.id && w.kind === 'grok_news').sort((a, b) => (b.last_checked_at || 0) - (a.last_checked_at || 0) || (a.status === 'watching' ? -1 : 1))[0];
+  const news = S.signals.filter((g) => g.competitor_id === c.id && g.kind === 'grok_news').sort((a, b) => String(sigDate(b)).localeCompare(String(sigDate(a)))).slice(0, 5);
+  const other = news.length ? [] : S.signals.filter((g) => g.competitor_id === c.id && Date.parse(sigDate(g)) >= Date.now() - 14 * DAY).sort((a, b) => String(sigDate(b)).localeCompare(String(sigDate(a)))).slice(0, 5);
+  const shown = news.length ? news : other;
+  const busy = gw && S.busy['w:' + gw.id];
+  const srcs = S.sources.filter((x) => x.competitor_id === c.id), waiting = openJobs.filter((j) => j.status !== 'analysed').length;
+  const gaps = [];
+  if (!srcs.length) gaps.push('No job sources');
+  else if (srcs.every((x) => x.status === 'paused')) gaps.push('Job sources paused');
+  if (!srcs.some((x) => x.config?.kind === 'linkedin')) gaps.push('LinkedIn jobs not watched');
+  if (!gw) gaps.push('No live news watch');
+  else if (gw.status === 'paused') gaps.push('Live news paused');
+  else if (!S.xai) gaps.push('No Grok key on the Worker');
+  else if (gw.last_error) gaps.push('Live news couldn\'t be read');
+  if (waiting) gaps.push(`${waiting} posting${waiting === 1 ? '' : 's'} waiting to be read`);
+  const chip = (t, n) => `<span class="chip">${esc(t)}${n > 1 ? ` <b>×${n}</b>` : ''}</span>`;
+  const newsFoot = !gw ? '' : `<div class="ft"><span>Live news (Grok): ${gw.status === 'paused' ? 'paused' : gw.last_checked_at ? `checked ${ago(gw.last_checked_at).toLowerCase()}` : 'not checked yet'}${gw.last_cost != null ? ` · $${(+gw.last_cost).toFixed(3)}` : ''}${gw.last_error ? ` · ${esc(gw.last_error)}` : ''}</span>
+      ${gw.status === 'paused' ? `<button class="btn sm" data-act="wpause" data-id="${esc(gw.id)}">Resume</button>` : `<button class="btn sm" data-act="wcheck" data-id="${esc(gw.id)}"${busy || !S.xai ? ' disabled' : ''}>${busy ? 'Checking…' : 'Check now'}</button>`}
+      <a href="#c/${esc(c.id)}/signals">All signals</a></div>`;
+  return `<section class="card snap" aria-label="Snapshot"><div class="sh"><h2>Snapshot</h2><span class="note">Last 7 days · ${esc(fmt(Date.now()))}</span></div>
+    <div class="sg2"><div><h3>Hiring</h3>
+        <p class="big"><b>${freshData.length}</b> new tutor posting${freshData.length === 1 ? '' : 's'} in the last 7 days <span class="note">· ${data.length} open</span></p>
+        ${doms.length ? `<div class="rw">${doms.map(([d, n]) => `<span class="chip d">${esc(d)} <b>${n}</b></span>`).join('')}</div>` : ''}
+        ${asks.length ? `<h3>Most specific asks${freshData.length ? '' : ' (all open postings)'}</h3><div class="rw">${asks.map(([t, n]) => chip(t, n)).join('')}</div>` : ''}
+        ${paid ? `<p class="sm">Highest pay listed: <b>${esc(paid.p.text)}</b> · <button type="button" class="lnk" data-goto="${esc(paid.j.id)}">${esc(paid.j.title)}</button></p>` : ''}
+        ${!data.length ? '<p class="note">No tutor postings read yet.</p>' : ''}</div>
+      <div><h3>Recent news${news.length ? '' : other.length ? ' (from other watches, last 14 days)' : ''}</h3>
+        ${shown.length ? `<ul>${shown.map((g) => `<li><span class="d">${esc(fmt(sigDate(g)).replace(/ \d{4}$/, ''))}</span><span>${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.title || (g.text || '').slice(0, 120))}</a>` : esc(g.title || '')}<small>${esc([g.type, g.url && host(g.url)].filter(Boolean).join(' · '))}</small></span></li>`).join('')}</ul>`
+          : `<p class="note">No news in the last 7 days${gw && !gw.last_checked_at ? ' yet: live news hasn\'t been checked' : ''}.</p>`}
+        ${newsFoot}</div></div>
+    ${gaps.length ? `<div class="gaps"><span>Not covered:</span>${gaps.map((g) => `<span class="chip w">${esc(g)}</span>`).join('')}</div>` : ''}
+  </section>`;
+}
 function pageCompetitor(c) {
   const all = jobsOf(c.id, true), js = all.filter(open), data = js.filter(isData);
   const doms = tally(data.map((j) => j.fields?.domain));
   const newest = js.map((j) => j.posted_at).sort().pop();
   const srcs = S.sources.filter((s) => s.competitor_id === c.id);
   return `${companyHead(c, 'jobs')}
+    ${snapshot(c)}
     <div class="tiles">
       <a href="javascript:void 0" data-scroll="postings-sec"><b>${data.length}</b><span>open tutor postings</span></a>
       <a href="javascript:void 0" data-scroll="domains-sec"><b>${doms.filter(([k]) => k).length}</b><span>${doms.filter(([k]) => k).length === 1 ? 'domain' : 'domains'}</span></a>
@@ -777,6 +835,7 @@ document.addEventListener('click', async (e) => {
     catch (err) { t.textContent = 'Show the full description'; toast(err.message); }
     return;
   }
+  if (t.dataset.goto) { S.open.add(t.dataset.goto); render(); document.querySelector(`[data-open="${CSS.escape(t.dataset.goto)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   if (t.dataset.scroll) { document.getElementById(t.dataset.scroll)?.scrollIntoView({ behavior: 'smooth' }); return; }
   const act = t.dataset.act, id = t.dataset.id;
   if (!act) return;

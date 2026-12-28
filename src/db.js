@@ -52,7 +52,7 @@ export function ensure(env, parseSource) {
       ]);
     }
     // Columns added after the first release (ALTER fails harmlessly once the column exists)
-    for (const q of ['ALTER TABLE competitors ADD COLUMN logo TEXT', 'ALTER TABLE competitors ADD COLUMN logo_checked_at INTEGER']) { try { await db.prepare(q).run(); } catch {} }
+    for (const q of ['ALTER TABLE competitors ADD COLUMN logo TEXT', 'ALTER TABLE competitors ADD COLUMN logo_checked_at INTEGER', 'ALTER TABLE signal_watches ADD COLUMN last_cost REAL']) { try { await db.prepare(q).run(); } catch {} }
     await addDefaultWatches(env);
   })().catch((e) => { ready = null; throw e; }));
 }
@@ -89,7 +89,7 @@ export async function loadState(env) {
     db.prepare(`SELECT id, source_id, competitor_id, title, url, location, meta, posted_at, status, fields, domain, role_kind, model, analysed_at, error,
       first_seen_at, last_seen_at, closed_at FROM jobs ORDER BY posted_at DESC LIMIT 5000`),
     db.prepare("SELECT k, v FROM meta WHERE k LIKE 'run:%'"),
-    db.prepare('SELECT id, competitor_id, kind, target, label, status, last_checked_at, next_check_at, last_error, found, created_at FROM signal_watches ORDER BY created_at'),
+    db.prepare('SELECT id, competitor_id, kind, target, label, status, last_checked_at, next_check_at, last_error, found, last_cost, created_at FROM signal_watches ORDER BY created_at'),
     db.prepare('SELECT * FROM signals ORDER BY COALESCE(published_at, datetime(found_at / 1000, \'unixepoch\')) DESC LIMIT 3000'),
   ]);
   const runs = Object.fromEntries(rn.results.map((r) => [r.k.slice(4), j(r.v, {})]));

@@ -750,6 +750,22 @@ def main():
         gst = sql("SELECT kind, status FROM signal_watches WHERE kind = 'grok_news' AND competitor_id IN ('spacexsi')", [], 'all')['results']
         check('Existing companies get the Grok watch once (on where their other watches are on)', gst == [{'kind': 'grok_news', 'status': 'watching'}], json.dumps(gst))
 
+        # ---- snapshot at the top of a company page: hiring this week, Grok's cited news with cost, what isn't covered
+        pg.evaluate('load()'); pg.wait_for_timeout(300)
+        pg.goto(ORIGIN + f'/#c/{mg}'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('.snap')
+        snap = pg.inner_text('.snap')
+        check('Snapshot: Grok\'s cited news (newest first) with its last check and cost, and a Check now button',
+              'Mercor launches APEX-Agents benchmark' in snap and 'CEO post on hiring experts' in snap and 'Made-up story' not in snap and '$0.087' in snap and 'checked today' in snap
+              and pg.locator('.snap [data-act=wcheck]').count() == 1, snap[-500:])
+        check('Snapshot: hiring in the last 7 days and the open total; coverage gaps listed (no LinkedIn source)',
+              'new tutor posting' in snap and 'open' in snap and 'Not covered:' in snap and 'LinkedIn jobs not watched' in snap, snap[-300:])
+        sx = pg.evaluate('''() => { const c = S.competitors.find((x) => x.id === 'spacexsi'); const d = document.createElement('div'); d.innerHTML = snapshot(c); return d.textContent.replace(/\\s+/g, ' '); }''')
+        check('Snapshot for a company without live news yet: says why (no key here), and still shows its hiring', 'Live news (Grok):' in sx and 'XAI_API_KEY' in sx and 'new tutor posting' in sx, sx[-300:])
+        gl = pg.locator('.snap [data-goto]')
+        if gl.count():
+            gl.first.click(); pg.wait_for_timeout(400)
+            check('"Highest pay listed" opens that posting below', pg.locator('[data-open][aria-expanded=true]').count() == 1)
+
         # ---- dark mode toggle: switches the theme, relabels the button, remembers the choice
         pg.evaluate("document.documentElement.dataset.theme = 'light'; localStorage.removeItem('hep-theme')")
         pg.click('#theme')

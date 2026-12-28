@@ -302,8 +302,8 @@ export async function checkWatchNow(env, w, company) {
       const after = (await db.prepare('SELECT COUNT(*) AS n FROM signals WHERE watch_id = ?1').bind(w.id).first())?.n ?? 0;
       added = after - before;
     }
-    await db.prepare('UPDATE signal_watches SET last_checked_at = ?2, next_check_at = ?2 + 7 * 86400000, last_error = NULL, found = ?3, snapshot = COALESCE(?4, snapshot) WHERE id = ?1')
-      .bind(w.id, now, items.length - skipped, got.snapshot ?? null).run();
+    await db.prepare('UPDATE signal_watches SET last_checked_at = ?2, next_check_at = ?2 + 7 * 86400000, last_error = NULL, found = ?3, snapshot = COALESCE(?4, snapshot), last_cost = ?5 WHERE id = ?1')
+      .bind(w.id, now, items.length - skipped, got.snapshot ?? null, typeof got.cost === 'number' ? got.cost : null).run();
     return { watch: w.id, found: items.length, added, skipped, first: !!got.first, cost: got.cost ?? null, ...(got.costDetail ? { usage: got.costDetail, dropped: got.dropped } : {}) };
   } catch (e) {
     await db.prepare('UPDATE signal_watches SET last_checked_at = ?2, next_check_at = ?2 + 86400000, last_error = ?3 WHERE id = ?1').bind(w.id, now, String(e?.message || e).slice(0, 300)).run();

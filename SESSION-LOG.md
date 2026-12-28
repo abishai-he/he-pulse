@@ -291,3 +291,14 @@ The project spec is `spec.md`, which has its own change log. This file covers th
 - **Built:** the "Recent news (Grok, live)" watch. It runs `grok-4.3` with live web and X search over the last 7 days, capped at 3 rounds, and returns up to 10 dated items, each with its source link. Items citing pages Grok didn't open are dropped, and so are items older than the window. Each check's cost is shown. It's added to every company, and paused where that company's watches are paused.
 - **To turn on:** in Cloudflare, add `XAI_API_KEY` as a secret. Then press Check now on a company's Recent news watch (Signals tab) to see a real result and cost.
 - 82 of 82 tests pass, and it was pushed.
+
+## 20. Snapshot on each company page (28 Dec 2026, 13:06 IST)
+
+- **Asked:** a chat section (the model querying the database, X search through Grok) or a snapshot of recent news on each company page. The user chose the snapshot, as more efficient.
+- **Built:** a snapshot card at the top of each company page:
+  - **Hiring:** this week's tutor postings, top domains, most specific asks, and the highest pay listed.
+  - **Recent news:** Grok's latest cited items, with the last check, its cost and Check now.
+  - **Not covered:** a row of chips for what's missing.
+  - Nothing is spent to view it.
+- The chat idea is kept for later, with a per-question cost cap if built.
+- 85 of 85 tests pass, and it was pushed. Real news appears after `XAI_API_KEY` is added and a company's live news is checked.
