@@ -70,6 +70,7 @@ main{padding:28px clamp(16px,3cqw,40px) 80px;max-width:1360px}
 .btn[disabled]{opacity:.6;cursor:default}
 .btn .pg{position:absolute;left:0;bottom:0;height:3px;background:var(--sky);transition:width .3s}
 input[type=text],input[type=url],input[type=search],select{min-height:42px;border:1px solid #c3d3e8;border-radius:9px;padding:8px 12px;background:#fff;font-size:15px}
+select{appearance:none;-webkit-appearance:none;padding-right:38px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23536079' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 13px center;background-size:12px 8px;cursor:pointer;text-overflow:ellipsis}
 .find input[type=search]{padding-left:40px}
 input:focus,select:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px #1766d22e}
 .top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px 28px;flex-wrap:wrap;margin-bottom:22px}.top p{margin-top:8px;color:var(--mut);font-size:16px;max-width:64ch}
@@ -175,6 +176,7 @@ td.act{text-align:right;white-space:nowrap}td.act .acts{display:flex;flex-wrap:w
 [data-theme=dark] dialog,[data-theme=dark] #res,[data-theme=dark] .menu ul{background:#0c1018;border-color:var(--line)}
 [data-theme=dark] dialog::backdrop{background:#000a}
 [data-theme=dark] .btn,[data-theme=dark] input[type=text],[data-theme=dark] input[type=url],[data-theme=dark] input[type=search],[data-theme=dark] select{background:#0a0d14;border-color:#232d3f}
+[data-theme=dark] select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%2394a3ba' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 13px center;background-size:12px 8px}
 [data-theme=dark] .btn.p{background:#1766d2;border-color:#1766d2;color:#fff}[data-theme=dark] .btn.p:hover{background:#2275e3}
 [data-theme=dark] .btn.ghost{background:none;border-color:transparent}
 [data-theme=dark] .card,[data-theme=dark] .hero,[data-theme=dark] .tiles a,[data-theme=dark] .tiles div,[data-theme=dark] .ck .nums div,[data-theme=dark] .lines li{background:linear-gradient(180deg,#0b0f17,#080b11)}

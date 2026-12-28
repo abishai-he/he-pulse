@@ -322,3 +322,4 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - Each check records why items were dropped.
 - The guide item was deleted from the live database. 90 of 90 tests pass, and it was pushed.
 - **Note:** Mercor's stored item from futurumgroup.com (an analyst firm's write-up of Mercor's Cathedral partnership) came in before these rules. It stays, because it's about a specific Mercor event.
+- **23:22 IST:** dropdown arrows fixed: a chevron centred 13px from the right edge, with room for the text, in both themes. 90 of 90 tests pass, and it was pushed.
