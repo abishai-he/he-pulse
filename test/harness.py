@@ -750,6 +750,26 @@ def main():
         gst = sql("SELECT kind, status FROM signal_watches WHERE kind = 'grok_news' AND competitor_id IN ('spacexsi')", [], 'all')['results']
         check('Existing companies get the Grok watch once (on where their other watches are on)', gst == [{'kind': 'grok_news', 'status': 'watching'}], json.dumps(gst))
 
+        # ---- every check is stored with its time; signals link to the check that found them; a repeat check updates last seen
+        ck = sql("SELECT id, checked_at, found, added, dropped, cost, usage, error, raw FROM signal_checks WHERE watch_id = ? ORDER BY checked_at", [gw[1]['watch']['id']], 'all')['results']
+        ok_ck = [x for x in ck if not x['error']]
+        check('Each check is stored with its time: the no-key check with its error, the Grok check with found 2, dropped 2, cost $0.087, usage and Grok\'s raw answer',
+              len(ck) == 2 and 'XAI_API_KEY' in (ck[0]['error'] or '') and len(ok_ck) == 1 and ok_ck[0]['found'] == 2 and ok_ck[0]['added'] == 2 and ok_ck[0]['dropped'] == 2
+              and abs(ok_ck[0]['cost'] - 0.087) < 1e-6 and json.loads(ok_ck[0]['usage'])['web'] == 2 and 'Mercor launches APEX-Agents benchmark' in (ok_ck[0]['raw'] or '') and ok_ck[0]['checked_at'] > 0,
+              json.dumps([{k: v for k, v in x.items() if k != 'raw'} for x in ck]))
+        sg1 = sql("SELECT id, check_id, found_at, last_seen_at FROM signals WHERE watch_id = ? ORDER BY id", [gw[1]['watch']['id']], 'all')['results']
+        time.sleep(0.05)
+        pg.evaluate("async (id) => (await fetch('/api/signals/refresh', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ watch_id: id }) })).json()", gw[1]['watch']['id'])
+        sg2 = sql("SELECT id, check_id, found_at, last_seen_at FROM signals WHERE watch_id = ? ORDER BY id", [gw[1]['watch']['id']], 'all')['results']
+        check('Signals keep the check that first found them and their found time; checked again, no copies are made and "last seen" moves on',
+              len(sg1) == 2 and all(x['check_id'] == ok_ck[0]['id'] and x['found_at'] == x['last_seen_at'] for x in sg1)
+              and len(sg2) == 2 and all(b['check_id'] == a2['check_id'] and b['found_at'] == a2['found_at'] and b['last_seen_at'] > a2['last_seen_at'] for a2, b in zip(sg1, sg2)), json.dumps([sg1, sg2]))
+        pg.evaluate('load()'); pg.wait_for_timeout(300)
+        pg.goto(ORIGIN + f'/#c/{mg}/signals'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('[data-raw]')
+        hist = pg.inner_text('#main')
+        pg.locator('[data-raw]').first.click(); pg.wait_for_function("() => [...document.querySelectorAll('.rawp')].some((p) => p.textContent.includes('APEX'))", timeout=10000)
+        check('The Signals tab shows the check history (3 checks, spend total) and opens Grok\'s raw answer', 'Check history' in hist and '3 checks' in hist and 'spent $0.174' in hist, hist[hist.find('Check history'):][:200])
+
         # ---- snapshot at the top of a company page: hiring this week, Grok's cited news with cost, what isn't covered
         pg.evaluate('load()'); pg.wait_for_timeout(300)
         pg.goto(ORIGIN + f'/#c/{mg}'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('.snap')

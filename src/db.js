@@ -28,6 +28,10 @@ const SCHEMA = [
      url TEXT, author TEXT, published_at TEXT, found_at INTEGER NOT NULL)`,
   'CREATE INDEX IF NOT EXISTS signals_comp ON signals(competitor_id, published_at)',
   'CREATE INDEX IF NOT EXISTS watches_due ON signal_watches(status, next_check_at)',
+  // One row per check of a watch (since 28 Dec 2026): when it ran, what it found, what it cost, and Grok's raw answer.
+  `CREATE TABLE IF NOT EXISTS signal_checks (id TEXT PRIMARY KEY, watch_id TEXT NOT NULL, competitor_id TEXT NOT NULL, kind TEXT, checked_at INTEGER NOT NULL,
+     found INTEGER, added INTEGER, dropped INTEGER, cost REAL, usage TEXT, error TEXT, raw TEXT)`,
+  'CREATE INDEX IF NOT EXISTS checks_comp ON signal_checks(competitor_id, checked_at)',
 ];
 
 // The first source, added at the user's request on 21 Dec 2026: SpaceXSI's AI tutor roles. Added once; deleting it keeps it deleted.
@@ -52,7 +56,7 @@ export function ensure(env, parseSource) {
       ]);
     }
     // Columns added after the first release (ALTER fails harmlessly once the column exists)
-    for (const q of ['ALTER TABLE competitors ADD COLUMN logo TEXT', 'ALTER TABLE competitors ADD COLUMN logo_checked_at INTEGER', 'ALTER TABLE signal_watches ADD COLUMN last_cost REAL']) { try { await db.prepare(q).run(); } catch {} }
+    for (const q of ['ALTER TABLE competitors ADD COLUMN logo TEXT', 'ALTER TABLE competitors ADD COLUMN logo_checked_at INTEGER', 'ALTER TABLE signal_watches ADD COLUMN last_cost REAL', 'ALTER TABLE signals ADD COLUMN check_id TEXT', 'ALTER TABLE signals ADD COLUMN last_seen_at INTEGER']) { try { await db.prepare(q).run(); } catch {} }
     await addDefaultWatches(env);
   })().catch((e) => { ready = null; throw e; }));
 }
@@ -83,7 +87,7 @@ const j = (t, d = null) => { try { return t ? JSON.parse(t) : d; } catch { retur
 
 export async function loadState(env) {
   const db = env.DB;
-  const [c, s, jb, rn, wt, sg] = await db.batch([
+  const [c, s, jb, rn, wt, sg, ck] = await db.batch([
     db.prepare('SELECT * FROM competitors ORDER BY created_at'),
     db.prepare('SELECT * FROM sources ORDER BY created_at'),
     db.prepare(`SELECT id, source_id, competitor_id, title, url, location, meta, posted_at, status, fields, domain, role_kind, model, analysed_at, error,
@@ -91,6 +95,7 @@ export async function loadState(env) {
     db.prepare("SELECT k, v FROM meta WHERE k LIKE 'run:%'"),
     db.prepare('SELECT id, competitor_id, kind, target, label, status, last_checked_at, next_check_at, last_error, found, last_cost, created_at FROM signal_watches ORDER BY created_at'),
     db.prepare('SELECT * FROM signals ORDER BY COALESCE(published_at, datetime(found_at / 1000, \'unixepoch\')) DESC LIMIT 3000'),
+    db.prepare('SELECT id, watch_id, competitor_id, kind, checked_at, found, added, dropped, cost, usage, error, raw IS NOT NULL AS has_raw FROM signal_checks ORDER BY checked_at DESC LIMIT 300'),
   ]);
   const runs = Object.fromEntries(rn.results.map((r) => [r.k.slice(4), j(r.v, {})]));
   return {
@@ -99,6 +104,7 @@ export async function loadState(env) {
     jobs: jb.results.map((x) => ({ ...x, meta: j(x.meta, {}), fields: j(x.fields) })),
     watches: wt.results,
     signals: sg.results,
+    checks: ck.results.map((x) => ({ ...x, usage: j(x.usage) })),
   };
 }
 

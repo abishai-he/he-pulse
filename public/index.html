@@ -145,7 +145,7 @@ td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}tr:l
 td .lk{display:block;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 td.act{text-align:right;white-space:nowrap}td.act .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;min-width:150px;max-width:240px;margin-left:auto}
 .st{font-size:13px;font-weight:500;white-space:nowrap}.st.w{color:var(--ok)}.st.p{color:var(--mut)}.st.e{color:var(--hot)}
-.tw{overflow-x:auto}
+.tw{overflow-x:auto}.rawp{white-space:pre-wrap;font:12.5px/1.5 ui-monospace,Menlo,monospace;background:var(--wash);border-radius:10px;padding:12px 14px;margin:0;max-height:360px;overflow:auto}
 .snap{padding:20px 22px;display:grid;gap:16px;margin-top:22px}.snap .sh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
 .snap .sg2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:18px 28px}.snap h3{font-size:13.5px;font-weight:500;color:var(--mut);margin-bottom:8px}
 .snap .big{font-size:15px;margin-bottom:10px}.snap .big b{font:400 26px/1 var(--serif);margin-right:4px}.snap .rw{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
@@ -235,7 +235,7 @@ td.act{text-align:right;white-space:nowrap}td.act .acts{display:flex;flex-wrap:w
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const S = { competitors: [], sources: [], jobs: [], watches: [], signals: [], kinds: {}, ready: false, db: null, error: null, open: new Set(), filt: {}, busy: {}, sel: new Set(), shown: {} };
+const S = { competitors: [], sources: [], jobs: [], watches: [], signals: [], checks: [], kinds: {}, ready: false, db: null, error: null, open: new Set(), filt: {}, busy: {}, sel: new Set(), shown: {} };
 const DATA_KINDS = ['AI tutor or trainer', 'Annotator or labeler', 'Expert reviewer or rater', 'Data collection or research contributor'];
 const DAY = 864e5;
 
@@ -252,7 +252,7 @@ async function call(path, opts = {}) {
 async function load() {
   try {
     const st = await call('/api/state');
-    Object.assign(S, { competitors: st.competitors, sources: st.sources, jobs: st.jobs, watches: st.watches || [], signals: st.signals || [], kinds: st.kinds || {}, ready: st.ready, exa: st.exa, apify: st.apify, treg: st.treg, xai: st.xai, db: true, error: null });
+    Object.assign(S, { competitors: st.competitors, sources: st.sources, jobs: st.jobs, watches: st.watches || [], signals: st.signals || [], checks: st.checks || [], kinds: st.kinds || {}, ready: st.ready, exa: st.exa, apify: st.apify, treg: st.treg, xai: st.xai, db: true, error: null });
   } catch (e) { S.db = false; S.error = e.message; }
   render();
   // Companies with a website but no logo yet (added before logos existed): fetch once
@@ -622,7 +622,7 @@ function signalRow(g, showComp) {
   const c = comp(g.competitor_id), w = S.watches.find((x) => x.id === g.watch_id);
   const title = g.title || (g.text || '').split('\n')[0].slice(0, 160) || g.url || 'Signal';
   const text = g.title ? g.text : (g.text || '').split('\n').slice(1).join('\n');
-  const by = [g.author, g.url && host(g.url), w && (S.kinds[w.kind]?.label || w.kind)].filter(Boolean);
+  const by = [g.author, g.url && host(g.url), w && (S.kinds[w.kind]?.label || w.kind), g.found_at && `found ${fmt(g.found_at)}`].filter(Boolean);
   return `<article class="sg"><span class="dt"${g.published_at ? '' : ' title="No date on the item: this is when HE Pulse found it"'}>${esc(fmt(sigDate(g)))}${g.published_at ? '' : '<br><small>found</small>'}</span>
     <div>${g.url ? `<a class="tt" href="${esc(g.url)}" target="_blank" rel="noopener">${esc(title)}</a>` : `<span class="tt">${esc(title)}</span>`}${text ? `<p class="tx">${esc(text)}</p>` : ''}${by.length ? `<p class="by">${esc(by.join(' · '))}</p>` : ''}</div>
     <span class="tg">${showComp && c ? `<span class="chip">${esc(c.name)}</span>` : ''}<span class="chip ${TYPE_CLS[g.type] || ''}">${esc(g.type || 'Other')}</span></span></article>`;
@@ -651,6 +651,22 @@ function watchTable(ws) {
         <button class="btn sm ghost" data-act="wdel" data-id="${esc(w.id)}" aria-label="Stop watching ${esc(w.label || w.target)}">Remove</button></td></tr>`;
   }).join('')}</tbody></table>`;
 }
+// Every check of a company's watches: when it ran, what it found and kept, what it cost; Grok's raw answer on request.
+const when = (t) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function checkHistory(c) {
+  const ck = S.checks.filter((x) => x.competitor_id === c.id);
+  if (!ck.length) return '<p class="empty">No checks recorded yet. Each check is logged here from now on.</p>';
+  const spent = ck.reduce((a, x) => a + (x.cost || 0), 0), month = ck.filter((x) => x.checked_at >= Date.now() - 30 * DAY).reduce((a, x) => a + (x.cost || 0), 0);
+  return `<p class="note" style="padding:14px 20px 0">${ck.length} check${ck.length === 1 ? '' : 's'} · spent $${spent.toFixed(3)} (last 30 days $${month.toFixed(3)})</p>
+    <table><thead><tr><th>When</th><th>Watch</th><th>Found</th><th>New</th><th>Dropped</th><th>Cost</th><th></th></tr></thead><tbody>${ck.slice(0, 60).map((x) => {
+    const w = S.watches.find((y) => y.id === x.watch_id), u = x.usage;
+    return `<tr><td>${esc(when(x.checked_at))}</td><td>${esc(w ? w.label || w.target : '–')}<br><span class="note">${esc(S.kinds[x.kind]?.label || x.kind || '')}</span></td>
+      <td>${x.error ? `<span class="err sm">${esc(x.error)}</span>` : x.found ?? '–'}</td><td>${x.added ?? '–'}</td><td>${x.dropped || (x.error ? '–' : 0)}</td>
+      <td>${x.cost != null ? `$${(+x.cost).toFixed(3)}${u ? `<br><span class="note">${u.web} web · ${u.xPosts} X posts</span>` : ''}` : '–'}</td>
+      <td class="act">${x.has_raw ? `<button class="btn sm ghost" data-raw="${esc(x.id)}">Grok's answer</button>` : ''}</td></tr>
+      ${x.has_raw ? `<tr hidden id="raw-${esc(x.id)}"><td colspan="7"><pre class="rawp"></pre></td></tr>` : ''}`;
+  }).join('')}</tbody></table>`;
+}
 function pageCompanySignals(c) {
   const ws = S.watches.filter((w) => w.competitor_id === c.id), list = S.signals.filter((g) => g.competitor_id === c.id);
   const recent = list.filter((g) => Date.parse(sigDate(g)) > Date.now() - 30 * DAY).length;
@@ -670,7 +686,8 @@ function pageCompanySignals(c) {
         <label>Name (optional)<input type="text" name="label" maxlength="80" placeholder="e.g. their name"></label>
         <button class="btn p">Add</button></form>
     </section>
-    <section class="sec"><div class="top"><div><h2>Signals</h2><p>Newest first. Each shows the item's own text and links to it.</p></div></div>${signalList(list, { cid: c.id })}</section>`;
+    <section class="sec"><div class="top"><div><h2>Signals</h2><p>Newest first. Each shows the item's own text and links to it, the date it was published, and when HE Pulse found it.</p></div></div>${signalList(list, { cid: c.id })}</section>
+    <section class="sec"><div class="top"><div><h2>Check history</h2><p>Every check of ${esc(c.name)}'s watches, stored with its time: what it found, what was new, what was dropped (uncited, too old, or about someone else) and what it cost.</p></div></div><div class="card tw">${checkHistory(c)}</div></section>`;
 }
 function pageSignals() {
   return `<div class="top"><div><h1>Signals</h1><p>What AI training companies are doing besides hiring: launches and website changes, funding, papers and benchmarks, events, lab partnerships, and posts from their key people. Kept separate from job postings.</p></div></div>${signalList(S.signals)}`;
@@ -833,6 +850,14 @@ document.addEventListener('click', async (e) => {
     t.textContent = 'Loading…';
     try { const r = await call(`/api/jobs/${encodeURIComponent(t.dataset.full)}`); pre.textContent = r.content || 'Not fetched yet. Press “Refresh now” on its source to fetch it.'; pre.hidden = false; t.textContent = 'Hide the full description'; }
     catch (err) { t.textContent = 'Show the full description'; toast(err.message); }
+    return;
+  }
+  if (t.dataset.raw) {
+    const row = document.getElementById(`raw-${t.dataset.raw}`);
+    if (!row.hidden) { row.hidden = true; t.textContent = 'Grok\'s answer'; return; }
+    t.textContent = 'Loading…';
+    try { const r = await call(`/api/checks/${encodeURIComponent(t.dataset.raw)}`); row.querySelector('pre').textContent = r.raw || '(empty)'; row.hidden = false; t.textContent = 'Hide'; }
+    catch (err) { t.textContent = 'Grok\'s answer'; toast(err.message); }
     return;
   }
   if (t.dataset.goto) { S.open.add(t.dataset.goto); render(); document.querySelector(`[data-open="${CSS.escape(t.dataset.goto)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }

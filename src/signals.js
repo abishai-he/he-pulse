@@ -230,7 +230,7 @@ async function fetchGrok(env, w, company) {
     out.push({ key: url, type: TYPES.includes(x.type) ? x.type : 'Other', title: s(x.title, 200), text: s(x.summary, 600), url, date,
       author: x.source === 'x' ? 'X' : null });
   }
-  return { cost: cost.usd, costDetail: cost, dropped, items: out, sorted: true };
+  return { cost: cost.usd, costDetail: cost, dropped, items: out, sorted: true, raw: grokParse(body).raw.slice(0, 20000) };
 }
 
 // A public page, fetched directly and compared with the last copy. The first check only saves the copy.
@@ -279,8 +279,12 @@ async function sortItems(env, company, items) {
 const hash = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].slice(0, 10).map((b) => b.toString(16).padStart(2, '0')).join('');
 
 // Checks one watch and saves its new signals. Returns counts.
+const logCheck = (db, w, now, r) => db.prepare(`INSERT INTO signal_checks (id, watch_id, competitor_id, kind, checked_at, found, added, dropped, cost, usage, error, raw)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`).bind(r.id, w.id, w.competitor_id, w.kind, now, r.found ?? null, r.added ?? null, r.dropped ?? null,
+  typeof r.cost === 'number' ? r.cost : null, r.usage ? JSON.stringify(r.usage) : null, r.error ?? null, r.raw ?? null).run();
+
 export async function checkWatchNow(env, w, company) {
-  const db = env.DB, now = Date.now();
+  const db = env.DB, now = Date.now(), checkId = `chk-${now.toString(36)}-${crypto.randomUUID().slice(0, 6)}`;
   try {
     const got = await fetchWatch(env, w, company);
     let items = got.items;
@@ -292,9 +296,10 @@ export async function checkWatchNow(env, w, company) {
       if (!x.about) { skipped++; continue; }
       const key = x.key || x.url || (await hash(`${x.title}|${x.text}`));
       const id = `${w.competitor_id}:${await hash(key)}`;
-      stmts.push(db.prepare(`INSERT OR IGNORE INTO signals (id, competitor_id, watch_id, kind, type, title, text, url, author, published_at, found_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`)
-        .bind(id, w.competitor_id, w.id, w.kind, x.type || 'Other', x.title, x.text, x.url, x.author, x.date, now));
+      stmts.push(db.prepare(`INSERT OR IGNORE INTO signals (id, competitor_id, watch_id, kind, type, title, text, url, author, published_at, found_at, check_id, last_seen_at)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?11)`)
+        .bind(id, w.competitor_id, w.id, w.kind, x.type || 'Other', x.title, x.text, x.url, x.author, x.date, now, checkId));
+      stmts.push(db.prepare('UPDATE signals SET last_seen_at = ?2 WHERE id = ?1').bind(id, now)); // found again: when it was last seen
     }
     if (stmts.length) {
       const before = (await db.prepare('SELECT COUNT(*) AS n FROM signals WHERE watch_id = ?1').bind(w.id).first())?.n ?? 0;
@@ -304,9 +309,13 @@ export async function checkWatchNow(env, w, company) {
     }
     await db.prepare('UPDATE signal_watches SET last_checked_at = ?2, next_check_at = ?2 + 7 * 86400000, last_error = NULL, found = ?3, snapshot = COALESCE(?4, snapshot), last_cost = ?5 WHERE id = ?1')
       .bind(w.id, now, items.length - skipped, got.snapshot ?? null, typeof got.cost === 'number' ? got.cost : null).run();
-    return { watch: w.id, found: items.length, added, skipped, first: !!got.first, cost: got.cost ?? null, ...(got.costDetail ? { usage: got.costDetail, dropped: got.dropped } : {}) };
+    const r = { watch: w.id, check: checkId, found: items.length, added, skipped, first: !!got.first, cost: got.cost ?? null, ...(got.costDetail ? { usage: got.costDetail, dropped: got.dropped } : {}) };
+    await logCheck(db, w, now, { id: checkId, ...r, found: items.length - skipped, dropped: (got.dropped || 0) + skipped, raw: got.raw });
+    return r;
   } catch (e) {
-    await db.prepare('UPDATE signal_watches SET last_checked_at = ?2, next_check_at = ?2 + 86400000, last_error = ?3 WHERE id = ?1').bind(w.id, now, String(e?.message || e).slice(0, 300)).run();
-    return { watch: w.id, error: String(e?.message || e).slice(0, 300) };
+    const msg = String(e?.message || e).slice(0, 300);
+    await db.prepare('UPDATE signal_watches SET last_checked_at = ?2, next_check_at = ?2 + 86400000, last_error = ?3 WHERE id = ?1').bind(w.id, now, msg).run();
+    try { await logCheck(db, w, now, { id: checkId, error: msg }); } catch {}
+    return { watch: w.id, check: checkId, error: msg };
   }
 }

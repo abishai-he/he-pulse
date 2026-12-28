@@ -292,6 +292,10 @@ async function api(request, env, url) {
     if (!env.OPENROUTER_API_KEY) return json(await fetchPending(env, clip(b?.source_id, 60) || null)); // no model key: fetch descriptions only
     return json(await processPending(env, clip(b?.source_id, 60) || null));
   }
+  if ((r = p.match(/^\/api\/checks\/([\w-]{1,80})$/)) && m === 'GET') { // one check's raw answer (Grok), for auditing
+    const row = await db.prepare('SELECT raw FROM signal_checks WHERE id = ?1').bind(r[1]).first();
+    return row ? json({ raw: row.raw }) : json({ error: 'No such check.' }, 404);
+  }
   if ((r = p.match(/^\/api\/jobs\/([^/]{1,200})$/)) && m === 'GET') {
     const row = await db.prepare('SELECT content FROM jobs WHERE id = ?1').bind(decodeURIComponent(r[1])).first();
     return row ? json({ content: row.content }) : json({ error: 'No such posting.' }, 404);
