@@ -177,10 +177,13 @@ export function grokRequest(w, company, now = Date.now(), model = GROK.model) {
   const from = ymd(now - 7 * 86400000), to = ymd(now + 86400000);
   const x = { type: 'x_search', from_date: from, to_date: to };
   if (handles.length) x.allowed_x_handles = handles;
-  const prompt = `Find what happened with ${name}${company.website ? ` (${company.website})` : ''}, an AI training-data / AI data company, between ${from} and ${ymd(now)}: news, announcements, funding, product launches, partnerships or deals with AI labs, events and talks, research or benchmarks, notable hires or departures, and posts by the company or its leaders on X.
-Search the live web and X. Be careful with other companies or people of the same name.
-Rules: only facts stated in the sources; no opinions or predictions; every item must come from a page or post you actually opened, and its "url" must be that exact link; skip anything older than ${from}; at most 10 items, newest first; if nothing happened, return an empty list.
-Return ONLY this JSON: {"items":[{"date":"YYYY-MM-DD","title":"short factual headline","summary":"1-2 factual sentences","type":"one of: ${TYPES.join(' | ')}","url":"https://…","source":"web or x"}]}`;
+  const site = company.website ? String(company.website).replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '') : null;
+  const prompt = `Report what ${name}${site ? ` (${site})` : ''}, an AI training-data / AI data company, itself did or announced between ${from} and ${ymd(now)}: announcements, product or programme launches, funding, partnerships or deals (especially with AI labs), research or benchmarks it published, events or talks it gave, notable hires or departures, and posts by its official X account or its founders and leaders.
+How to search: first use X search to find ${name}'s official X account${handles.length ? ` (${handles.map((h) => '@' + h).join(', ')})` : ''} and its founders' or leaders' accounts, and read their posts from this period. Then search the web for ${site ? `${site} (its blog, newsroom, press pages) and ` : ''}news coverage of specific events.
+Allowed sources, in this order: (1) ${name}'s own website, blog, newsroom or docs; (2) posts by ${name}'s official X account or its founders and leaders; (3) established news outlets (e.g. Reuters, Bloomberg, TechCrunch, The Information, Business Insider, Forbes, Axios, the FT, the WSJ) reporting a specific, dated event at ${name}.
+Never use as a source: guides, comparisons, "best/top" lists, directories, reviews, how-tos or explainers, aggregators, SEO, affiliate or marketing blogs, job boards, or any page that covers several companies or only mentions ${name} in passing. If a fact appears only on such a page, find ${name}'s own page or post for it and cite that, or leave it out.
+Be careful with other companies or people of the same name. Only facts stated in the source; no opinions or predictions. Each item must be one specific event, with the date it happened or was announced, from ${from} on. At most 10 items, newest first. If nothing happened, return an empty list.
+Return ONLY this JSON: {"items":[{"date":"YYYY-MM-DD","title":"short factual headline","summary":"1-2 factual sentences","type":"one of: ${TYPES.join(' | ')}","url":"the exact link of the source page or post","source_kind":"company site | company X | leader X | news outlet"}]}`;
   return { model, input: [{ role: 'user', content: prompt }], tools: [{ type: 'web_search' }, x], max_turns: GROK.maxTurns };
 }
 export function grokCost(usage) {
@@ -205,6 +208,21 @@ export function grokParse(body) {
   return { items: Array.isArray(items) ? items : [], cited, raw: text };
 }
 const sameLink = (a, b) => { const n = (u) => String(u).replace(/^https?:\/\/(www\.|mobile\.)?/, '').replace(/twitter\.com/, 'x.com').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase(); return n(a) === n(b); };
+// What kind of source an item comes from, or null when it isn't an account-level source: the company's own site, an X post,
+// or a news outlet. Pages that look like guides, comparisons, lists, reviews or directories are refused unless they're on the
+// company's own site, whatever Grok says they are.
+const GENERIC = /(^|[\/\-_.])(guides?|compared|comparisons?|vs|versus|best|top-?\d+|reviews?|alternatives?|directory|listicles?|how-to|what-is|explained|ultimate|roundup|ranking|rankings)([\/\-_.]|$)/i;
+const GENERIC_TITLE = /\b(guide|compared|comparison|vs\.?|versus|best|top \d+|review|alternatives|directory|explained|roundup)\b/i;
+export function sourceKind(x, url, company) {
+  let u; try { u = new URL(url); } catch { return null; }
+  const host = u.hostname.replace(/^(www|mobile)\./, '').toLowerCase();
+  const own = company?.website ? String(company.website).replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '').toLowerCase() : null;
+  if (own && (host === own || host.endsWith('.' + own))) return 'Company site';
+  if (host === 'x.com' || host === 'twitter.com') return /\/status\/\d+/.test(u.pathname) ? (/leader/i.test(x?.source_kind || '') ? 'Leader on X' : 'Company on X') : null;
+  if (GENERIC.test(u.pathname) || GENERIC_TITLE.test(String(x?.title || '') + ' ' + u.pathname.replace(/[-_/]/g, ' '))) return null;
+  return /news/i.test(x?.source_kind || '') ? 'News' : null; // anything else must be called a news outlet by Grok
+}
+
 async function fetchGrok(env, w, company) {
   if (!env.XAI_API_KEY) throw new SignalError('XAI_API_KEY is not set on the Worker, so live news can\'t be read yet.', 503);
   let res;
@@ -219,18 +237,20 @@ async function fetchGrok(env, w, company) {
   const { items, cited } = grokParse(body);
   const cost = grokCost(body?.usage);
   const since = Date.now() - 8 * 86400000;
-  let dropped = 0;
+  const reasons = { uncited: 0, old: 0, not_primary: 0 };
   const out = [];
   for (const x of items.slice(0, 12)) {
     const url = typeof x?.url === 'string' && /^https?:\/\//.test(x.url) ? x.url : null;
     // Only items whose link Grok actually visited or cited (when Grok reports its citations)
-    if (!url || (cited.size && ![...cited].some((c) => sameLink(c, url)))) { dropped++; continue; }
+    if (!url || (cited.size && ![...cited].some((c) => sameLink(c, url)))) { reasons.uncited++; continue; }
     const date = dateOf(x.date);
-    if (date && Date.parse(date) < since) { dropped++; continue; }
-    out.push({ key: url, type: TYPES.includes(x.type) ? x.type : 'Other', title: s(x.title, 200), text: s(x.summary, 600), url, date,
-      author: x.source === 'x' ? 'X' : null });
+    if (!date || Date.parse(date) < since) { reasons.old++; continue; }
+    const kind = sourceKind(x, url, company);
+    if (!kind) { reasons.not_primary++; continue; } // a guide, comparison, list or other third-party page: not an account-level event
+    out.push({ key: url, type: TYPES.includes(x.type) ? x.type : 'Other', title: s(x.title, 200), text: s(x.summary, 600), url, date, author: kind });
   }
-  return { cost: cost.usd, costDetail: cost, dropped, items: out, sorted: true, raw: grokParse(body).raw.slice(0, 20000) };
+  const dropped = reasons.uncited + reasons.old + reasons.not_primary;
+  return { cost: cost.usd, costDetail: { ...cost, dropped: reasons }, dropped, items: out, sorted: true, raw: grokParse(body).raw.slice(0, 20000) };
 }
 
 // A public page, fetched directly and compared with the last copy. The first check only saves the copy.

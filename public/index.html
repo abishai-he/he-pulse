@@ -661,7 +661,7 @@ function checkHistory(c) {
     <table><thead><tr><th>When</th><th>Watch</th><th>Found</th><th>New</th><th>Dropped</th><th>Cost</th><th></th></tr></thead><tbody>${ck.slice(0, 60).map((x) => {
     const w = S.watches.find((y) => y.id === x.watch_id), u = x.usage;
     return `<tr><td>${esc(when(x.checked_at))}</td><td>${esc(w ? w.label || w.target : '–')}<br><span class="note">${esc(S.kinds[x.kind]?.label || x.kind || '')}</span></td>
-      <td>${x.error ? `<span class="err sm">${esc(x.error)}</span>` : x.found ?? '–'}</td><td>${x.added ?? '–'}</td><td>${x.dropped || (x.error ? '–' : 0)}</td>
+      <td>${x.error ? `<span class="err sm">${esc(x.error)}</span>` : x.found ?? '–'}</td><td>${x.added ?? '–'}</td><td>${x.dropped || (x.error ? '–' : 0)}${u?.dropped && x.dropped ? `<br><span class="note">${esc(Object.entries(u.dropped).filter(([, n]) => n).map(([k, n]) => `${n} ${({ uncited: 'uncited', old: 'too old', not_primary: 'not first-hand' })[k] || k}`).join(', '))}</span>` : ''}</td>
       <td>${x.cost != null ? `$${(+x.cost).toFixed(3)}${u ? `<br><span class="note">${u.web} web · ${u.xPosts} X posts</span>` : ''}` : '–'}</td>
       <td class="act">${x.has_raw ? `<button class="btn sm ghost" data-raw="${esc(x.id)}">Grok's answer</button>` : ''}</td></tr>
       ${x.has_raw ? `<tr hidden id="raw-${esc(x.id)}"><td colspan="7"><pre class="rawp"></pre></td></tr>` : ''}`;

@@ -312,3 +312,13 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - `check_id` and `last_seen_at` on each signal;
   - a Check history table on each company's Signals tab, with spend totals.
 - Mercor's earlier check was back-filled into the log. 88 of 88 tests pass, and it was pushed.
+
+## 22. Live news: first-hand sources only (28 Dec 2026, 15:40 IST)
+
+- **Reported by the user:** Turing's Grok check kept a third-party comparison guide (aidata.broker) as news. The user wants account-level events, not guides or blog posts.
+- **Fixed:**
+  - Grok is asked only for what the company itself did. It searches the company's X accounts first, then its own site and news outlets, and guides, comparisons, lists, directories, reviews and SEO blogs are ruled out.
+  - Code-side checks keep only items from the company's own domain, real X posts, or news outlets whose pages don't look like guides or lists.
+  - Each check records why items were dropped.
+- The guide item was deleted from the live database. 90 of 90 tests pass, and it was pushed.
+- **Note:** Mercor's stored item from futurumgroup.com (an analyst firm's write-up of Mercor's Cathedral partnership) came in before these rules. It stays, because it's about a specific Mercor event.

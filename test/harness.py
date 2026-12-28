@@ -212,14 +212,15 @@ def route_out(route):
         return route.fulfill(status=200, content_type='application/json', body=json.dumps({'results': res, 'costDollars': {'total': 0.03}}))
     if url.startswith('https://api.grok.com/v1/responses'):
         body = json.loads(route.request.post_data); CALLS.setdefault('grok', []).append((route.request.headers.get('authorization'), body))
-        items = [{'date': time.strftime('%Y-%m-%d'), 'title': 'Mercor launches APEX-Agents benchmark', 'summary': 'Mercor released a benchmark for AI agents.', 'type': 'Papers & benchmarks', 'url': 'https://news.example/mercor-apex-agents', 'source': 'web'},
+        items = [{'date': time.strftime('%Y-%m-%d'), 'title': 'Mercor launches APEX-Agents benchmark', 'summary': 'Mercor released a benchmark for AI agents.', 'type': 'Papers & benchmarks', 'url': 'https://news.example/mercor-apex-agents', 'source_kind': 'news outlet'},
                  {'date': time.strftime('%Y-%m-%d'), 'title': 'Made-up story', 'summary': 'Not from any page Grok opened.', 'type': 'Funding', 'url': 'https://invented.example/story', 'source': 'web'},
                  {'date': '2025-01-01', 'title': 'Old news', 'summary': 'Too old.', 'type': 'Other', 'url': 'https://news.example/old', 'source': 'web'},
-                 {'date': time.strftime('%Y-%m-%d'), 'title': 'CEO post on hiring experts', 'summary': 'The CEO posted about hiring 1,000 experts.', 'type': 'Key people posts', 'url': 'https://twitter.com/BrendanFoody/status/1999', 'source': 'x'}]
+                 {'date': time.strftime('%Y-%m-%d'), 'title': 'CEO post on hiring experts', 'summary': 'The CEO posted about hiring 1,000 experts.', 'type': 'Key people posts', 'url': 'https://twitter.com/BrendanFoody/status/1999', 'source_kind': 'leader X'},
+                 {'date': time.strftime('%Y-%m-%d'), 'title': 'Mercor updates its data buyer programme terms', 'summary': 'From a comparison guide.', 'type': 'Website & launches', 'url': 'https://aidata.broker/guides/company-data-buyer-programs-compared', 'source_kind': 'news outlet'}]
         text = '```json\n' + json.dumps({'items': items}) + '\n```'
         out = {'id': 'resp_1', 'output': [{'type': 'web_search_call'}, {'type': 'message', 'content': [{'type': 'output_text', 'text': text, 'annotations': [
                     {'type': 'url_citation', 'url': 'https://news.example/mercor-apex-agents', 'title': '1'}, {'type': 'url_citation', 'url': 'https://news.example/old', 'title': '2'},
-                    {'type': 'url_citation', 'url': 'https://x.com/BrendanFoody/status/1999', 'title': '3'}]}]}],
+                    {'type': 'url_citation', 'url': 'https://x.com/BrendanFoody/status/1999', 'title': '3'}, {'type': 'url_citation', 'url': 'https://aidata.broker/guides/company-data-buyer-programs-compared', 'title': '4'}]}]}],
                'usage': {'input_tokens': 20000, 'output_tokens': 800, 'server_side_tool_usage_details': {'web_search_calls': 2, 'x_search_calls': 1, 'x_posts_fetched': 10, 'x_users_fetched': 0}}}
         return route.fulfill(status=200, content_type='application/json', body=json.dumps(out))
     if url.startswith('https://openrouter.ai/'):
@@ -743,8 +744,18 @@ def main():
               auth == 'Bearer test-xai' and req['model'] == 'grok-4.3' and {'type': 'web_search'} in req['tools'] and xs.get('allowed_x_handles') == ['mercor_ai', 'BrendanFoody']
               and len(xs.get('from_date', '')) == 10 and xs['from_date'] < xs['to_date'] and req['max_turns'] == 3 and 'Mercor' in req['input'][0]['content'], json.dumps(req)[:300])
         gs = sql("SELECT title, url, type, author, published_at FROM signals WHERE watch_id = ? ORDER BY title", [gw[1]['watch']['id']], 'all')['results']
-        check('Grok items: kept only if cited and from the last 7 days (an invented link and an old story dropped); X links matched across twitter.com/x.com',
-              [g['title'] for g in gs] == ['CEO post on hiring experts', 'Mercor launches APEX-Agents benchmark'] and gr.get('dropped') == 2 and gs[0]['author'] == 'X' and gs[1]['type'] == 'Papers & benchmarks', json.dumps([gs, gr.get('dropped')]))
+        check('Grok items: kept only if cited, recent and first-hand (an invented link, an old story and a third-party comparison guide dropped); X links matched across twitter.com/x.com',
+              [g['title'] for g in gs] == ['CEO post on hiring experts', 'Mercor launches APEX-Agents benchmark'] and gr.get('dropped') == 3 and gs[0]['author'] == 'Leader on X' and gs[1]['author'] == 'News'
+              and gr['usage']['dropped'] == {'uncited': 1, 'old': 1, 'not_primary': 1} and gs[1]['type'] == 'Papers & benchmarks', json.dumps([gs, gr.get('dropped'), gr.get('usage')]))
+        sk = pg.evaluate('''async () => { const m = await import('/src/signals.js'); const c = { website: 'https://www.turing.com' };
+          return [m.sourceKind({ source_kind: 'news outlet', title: 'Turing updates terms' }, 'https://aidata.broker/guides/company-data-buyer-programs-compared', c),
+                  m.sourceKind({ source_kind: 'company site' }, 'https://lazarus.turing.com/datasets', c), m.sourceKind({ source_kind: 'news outlet', title: 'Turing raises $100M' }, 'https://techcrunch.com/2026/12/20/turing-raises', c),
+                  m.sourceKind({ source_kind: 'other' }, 'https://someblog.example/turing-thoughts', c), m.sourceKind({ source_kind: 'company X' }, 'https://x.com/turingcom', c),
+                  m.sourceKind({ source_kind: 'news outlet', title: 'Best AI data vendors' }, 'https://news.example/best-ai-data-vendors-2026', c)]; }''')
+        check('Source rules: comparison guides, lists, profiles without a post and unnamed blogs are refused; the company\'s own site (any subdomain) and news outlets are kept',
+              sk == [None, 'Company site', 'News', None, None, None], json.dumps(sk))
+        check('The prompt asks only for what the company itself did, first-hand sources first, and rules out guides and comparisons',
+              'itself did or announced' in req['input'][0]['content'] and 'Never use as a source: guides, comparisons' in req['input'][0]['content'] and 'source_kind' in req['input'][0]['content'])
         check('Grok cost is worked out from its usage: 20k in, 800 out at $1.25/$2.50 per 1M + 2 web searches + 10 X posts = $0.087',
               abs((gr.get('cost') or 0) - 0.087) < 1e-6 and gr['usage']['web'] == 2 and gr['usage']['xPosts'] == 10, json.dumps(gr))
         gst = sql("SELECT kind, status FROM signal_watches WHERE kind = 'grok_news' AND competitor_id IN ('spacexsi')", [], 'all')['results']
@@ -753,8 +764,8 @@ def main():
         # ---- every check is stored with its time; signals link to the check that found them; a repeat check updates last seen
         ck = sql("SELECT id, checked_at, found, added, dropped, cost, usage, error, raw FROM signal_checks WHERE watch_id = ? ORDER BY checked_at", [gw[1]['watch']['id']], 'all')['results']
         ok_ck = [x for x in ck if not x['error']]
-        check('Each check is stored with its time: the no-key check with its error, the Grok check with found 2, dropped 2, cost $0.087, usage and Grok\'s raw answer',
-              len(ck) == 2 and 'XAI_API_KEY' in (ck[0]['error'] or '') and len(ok_ck) == 1 and ok_ck[0]['found'] == 2 and ok_ck[0]['added'] == 2 and ok_ck[0]['dropped'] == 2
+        check('Each check is stored with its time: the no-key check with its error, the Grok check with found 2, dropped 3, cost $0.087, usage and Grok\'s raw answer',
+              len(ck) == 2 and 'XAI_API_KEY' in (ck[0]['error'] or '') and len(ok_ck) == 1 and ok_ck[0]['found'] == 2 and ok_ck[0]['added'] == 2 and ok_ck[0]['dropped'] == 3
               and abs(ok_ck[0]['cost'] - 0.087) < 1e-6 and json.loads(ok_ck[0]['usage'])['web'] == 2 and 'Mercor launches APEX-Agents benchmark' in (ok_ck[0]['raw'] or '') and ok_ck[0]['checked_at'] > 0,
               json.dumps([{k: v for k, v in x.items() if k != 'raw'} for x in ck]))
         sg1 = sql("SELECT id, check_id, found_at, last_seen_at FROM signals WHERE watch_id = ? ORDER BY id", [gw[1]['watch']['id']], 'all')['results']
