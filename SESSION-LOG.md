@@ -338,3 +338,27 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - The OpenRouter balance couldn't be checked: the key is only on the Worker. About $8 covers the 2,000-lead run.
 - **Scope for the rest of this session:** HE Pulse only, at the user's request.
 - **16:32 IST:** Surge's logo added. `surge.ai` is an empty placeholder with no icons; the real site is surgehq.ai. In the live database, the website was set to surgehq.ai, its 512×512 icon was stored as the logo, and the funding watch was moved to surgehq.ai.
+
+## 24. Backfill of the remaining companies (30 Dec 2026, 18:03 IST)
+
+- **Asked:** use OpenRouter and treg to backfill signals and postings for the rest of the companies.
+- **Correction:** the 29 Dec treg calls came from the old local copy (port 8787, running since 22 Dec), not the Worker. The Worker still reported "TREG_TOKEN is not set" at 18:07 UTC on 29 Dec. Row 43 is marked as corrected.
+- **LinkedIn jobs pulled through treg and loaded:**
+
+  | Company | Jobs | treg cost |
+  |---|---|---|
+  | Scale AI | 163 | $0.175 |
+  | AfterQuery | 29 | $0.034 |
+  | micro1 | 28 | $0.033 |
+  | Labelbox | 13 | $0.017 |
+  | Toloka | 7 | $0.011 |
+  | Invisible | 5 | $0.009 |
+
+  245 postings, waiting to be read; $0.28 in all. Surge has no LinkedIn jobs. treg balance: $0.299.
+- **Public boards** (266 jobs, mostly staff roles) left paused for the user to decide on (about $0.50–1 to read them all).
+- **Signals:** 30 paused watches switched on and made due (about 8 checked an hour on the Worker). Grok news runs now; the treg watches need `TREG_TOKEN` on the Worker.
+- **To read the 245 postings:** on the Postings page (or each company page), untick "Tutor and trainer roles only", click "Select the n not read", then press "Read selected". About $0.50 on OpenRouter. The hourly run alone reads only 10 an hour.
+- **Open:**
+  - Turing's duplicate LinkedIn source (`src-d868a878`).
+  - The old local copy on port 8787 is still spending treg credit hourly.
+  - Re-add `TREG_TOKEN` on the Worker.
