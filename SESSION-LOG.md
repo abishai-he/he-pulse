@@ -337,3 +337,4 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - The Lead-IQ repo's `docs/spec.md` still has an older uncommitted partial copy, left as it was.
   - The OpenRouter balance couldn't be checked: the key is only on the Worker. About $8 covers the 2,000-lead run.
 - **Scope for the rest of this session:** HE Pulse only, at the user's request.
+- **16:32 IST:** Surge's logo added. `surge.ai` is an empty placeholder with no icons; the real site is surgehq.ai. In the live database, the website was set to surgehq.ai, its 512×512 icon was stored as the logo, and the funding watch was moved to surgehq.ai.
