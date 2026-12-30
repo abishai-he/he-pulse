@@ -10,6 +10,7 @@ import { treg } from './treg.js';
 // With TREG_TOKEN set, LinkedIn company pages are read through treg.to instead (HarvestAPI's job search and job details):
 // the company's whole job list, paged, so postings that disappear are marked "No longer listed". ?via=apify forces Apify.
 // Handshake AI (joinhandshake.com/ai/opportunities) lists every opportunity in its public page's HTML (robots.txt allows it).
+// Surge AI (surgehq.ai/workforce) lists its expert openings, each with its full description, in its public page's HTML.
 // Any public board can instead be read through Exa's search index (the Sources toggle "Exa search"), without contacting it.
 // SpaceX's careers page (spacex.com/careers/jobs) lists jobs from its two Greenhouse boards, "spacex" and "spacexglobal";
 // its filters (programs=, disciplines=) map onto the Greenhouse "Program" and "Discipline" fields.
@@ -44,6 +45,9 @@ export function parseLink(raw) {
   if (host === 'joinhandshake.com' && seg[0] === 'ai' && seg[1] === 'opportunities') {
     return { kind: 'handshake', label: 'Handshake AI · opportunities' };
   }
+  if ((host === 'surgehq.ai' || host === 'surge.ai') && seg[0] === 'workforce') {
+    return { kind: 'surge', label: 'Surge AI · workforce openings' };
+  }
   if (/(^|\.)greenhouse\.io$/.test(host)) {
     // boards.greenhouse.io/<b>, job-boards.greenhouse.io/<b>, boards-api.greenhouse.io/v1/boards/<b>/jobs, boards.greenhouse.io/embed/job_board?for=<b>
     let b = u.searchParams.get('for') || (seg[0] === 'v1' && seg[1] === 'boards' ? seg[2] : seg[0] === 'embed' ? null : seg[0]);
@@ -73,7 +77,7 @@ export function parseLink(raw) {
     }
     throw new BoardError('For LinkedIn, give a company page, like https://www.linkedin.com/company/mercor-ai');
   }
-  throw new BoardError('This job board can\'t be read directly. Supported: SpaceX careers, Handshake AI, Greenhouse, Ashby and Lever boards. Choose "Exa search" to read any other public board.');
+  throw new BoardError('This job board can\'t be read directly. Supported: SpaceX careers, Handshake AI, the Surge AI workforce page, Greenhouse, Ashby and Lever boards. Choose "Exa search" to read any other public board.');
 }
 
 // How a source is read (the toggle on the Sources page):
@@ -120,6 +124,7 @@ function exaConfig(u, direct) {
   else if (direct?.kind === 'ashby') { sites = ['jobs.ashbyhq.com']; prefix = `/${b}/`; subject = b; }
   else if (direct?.kind === 'lever') { sites = ['jobs.lever.co']; prefix = `/${b}/`; subject = b; }
   else if (direct?.kind === 'handshake') { sites = ['joinhandshake.com']; prefix = '/ai/opportunities/'; subject = 'Handshake AI'; }
+  else if (direct?.kind === 'surge') { sites = ['surgehq.ai']; prefix = '/workforce/'; subject = 'Surge AI'; }
   return { kind: 'exa', sites, prefix, from: direct?.kind || null, board: b, subject, label: `${direct?.label || host + u.pathname.replace(/\/+$/, '')} (via Exa)`, noClose: true, method: 'exa' };
 }
 
@@ -133,7 +138,7 @@ export function exaExt(cfg, link) {
   if (!first) return null;
   if (cfg.from === 'greenhouse') return /^\d+$/.test(first) ? `${cfg.board}:${first}` : null;
   if (cfg.from === 'ashby' || cfg.from === 'lever') return /^[\w-]{8,}$/.test(first) ? `${cfg.board}:${first}` : null;
-  if (cfg.from === 'handshake') return /^[a-z0-9-]+$/.test(first) ? first : null;
+  if (cfg.from === 'handshake' || cfg.from === 'surge') return /^[a-z0-9-]+$/.test(first) ? first : null;
   return `${host}${u.pathname.replace(/\/+$/, '')}`;
 }
 
@@ -221,6 +226,7 @@ export async function listJobs(src, env = {}) {
   const out = [];
   if (src.kind === 'exa') return listExa(src, env);
   if (src.kind === 'handshake') return listHandshake();
+  if (src.kind === 'surge') return listSurge();
   if (src.kind === 'linkedin') {
     if (useTreg(src, env)) return listLinkedInTreg(src, env);
     throw new BoardError('LinkedIn sources on Apify are read through runs (linkedinStart / linkedinCollect).', 500);
@@ -384,6 +390,44 @@ export function handshakeTidy(text) {
   return clean(t.replace(/\n+,\n+/g, ', ').replace(/(See our Help Center article)\s*\n+\s*(for more information)/, '$1 $2'));
 }
 
+// ---- Surge AI (surgehq.ai/workforce): a public Webflow page whose "Current openings" list carries each opening's title,
+// subtitle, contract type and full description (data-job fields). Each opening's own page adds its pay line. No dates are
+// shown, so openings are dated when first seen.
+const SURGE = 'https://surgehq.ai/workforce';
+const field = (html, name) => { const m = html.match(new RegExp(`data-job="${name}"[^>]*>([\\s\\S]*?)</div>`)); return m ? m[1] : ''; };
+export function parseSurge(html) {
+  const out = [], seen = new Set();
+  for (const it of String(html).split(/(?=<div data-slug="[a-z0-9-]+" role="listitem")/).slice(1)) {
+    const slug = it.match(/^<div data-slug="([a-z0-9-]+)"/)?.[1];
+    const title = strip(field(it, 'title'));
+    if (!slug || !title || seen.has(slug)) continue;
+    seen.add(slug);
+    const sub = strip(field(it, 'subtitle')), type = strip(field(it, 'pay-rate')) || null;
+    const remote = /\bRemote\b/.test(toText(it.slice(0, 3000)));
+    const part = (name, head) => { const t = clean(toText(field(it, name))); return t ? `${head}\n${t}` : ''; };
+    out.push({
+      ext: slug, title: sub ? `${title} (${sub})` : title, url: `${SURGE}/${slug}`, location: remote ? 'Remote' : null, posted_at: null, updated: null,
+      meta: { Source: 'Surge AI workforce page', 'Employment Type': type, Workplace: remote ? 'Remote' : null, Date: 'First seen by HE Pulse' },
+      content: clean([part('the-role', 'The role'), part('looking-for', "What we're looking for"), part('might-do', 'Work you might do'), type && `Type: ${type}`, remote && 'Location: Remote'].filter(Boolean).join('\n\n')),
+    });
+  }
+  return out;
+}
+async function listSurge() {
+  const list = parseSurge(await getText(SURGE, 'text/html'));
+  if (!list.length) throw new BoardError('Surge\'s workforce page listed no openings HE Pulse could read: its layout may have changed.', 502);
+  for (const x of list) x.updated = `h:${await sha(x.content)}`;
+  return list;
+}
+// An opening's own page: its pay line (e.g. "$200–400 / hour, contractor") and the description, up to "How to Apply".
+export function surgeText(html) {
+  const t = clean(toText(String(html).replace(/<head[\s\S]*?<\/head>/i, '').replace(/<(nav|footer)[\s\S]*?<\/\1>/gi, '')));
+  const pay = t.match(/\$[\d,.]+\s*[–-]\s*\$?[\d,.]+\s*\/\s*(hour|hr|day|week|month|year|task)[^\n]*/i)?.[0] || null;
+  const a = t.indexOf('\nThe Role\n'), z = t.indexOf('How to Apply');
+  const body = a > -1 ? t.slice(a + 1, z > a ? z : undefined) : '';
+  return body ? clean([pay && `Pay: ${pay}`, body].filter(Boolean).join('\n\n')) : null;
+}
+
 const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].slice(0, 10).map((b) => b.toString(16).padStart(2, '0')).join('');
 
 // ---- LinkedIn job posts through Apify. The actor needs a search query and a location for every search, so a company's
@@ -493,6 +537,10 @@ async function linkedinJobTreg(env, id) {
 // One posting's description (Greenhouse only; Ashby and Lever include it in the listing).
 export async function fetchJob(src, ext, env = {}) {
   if (useTreg(src, env)) return linkedinJobTreg(env, ext);
+  if (src.kind === 'surge') { // the opening's page adds its pay; if it can't be read, the listing's description is used
+    if (!/^[a-z0-9-]+$/.test(ext)) throw new BoardError('Not a Surge opening.');
+    try { return surgeText(await getText(`${SURGE}/${ext}`, 'text/html')); } catch { return null; }
+  }
   if (src.kind === 'handshake') {
     if (!/^[a-z0-9-]+$/.test(ext)) throw new BoardError('Not a Handshake opportunity.');
     const text = handshakeText(await getText(`${HS}${ext}/`, 'text/html'));

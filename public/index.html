@@ -703,7 +703,7 @@ function pagePostings() {
 // The add-source toggle: a LinkedIn company (read through treg) or a public job board (read directly, or through Exa search).
 const SRC_HINT = {
   linkedin: ['https://www.linkedin.com/company/mercor-ai', 'Reads the company\'s LinkedIn job posts through treg. About $0.01 a check, plus $0.001 per new description.'],
-  direct: ['https://joinhandshake.com/ai/opportunities  ·  job-boards.greenhouse.io/…  ·  jobs.ashbyhq.com/…  ·  a SpaceX careers page', 'Reads the board\'s own public page or API: SpaceX careers, Handshake AI, Greenhouse, Ashby and Lever. Free. Lists every posting, and spots postings that are taken down.'],
+  direct: ['https://joinhandshake.com/ai/opportunities  ·  job-boards.greenhouse.io/…  ·  jobs.ashbyhq.com/…  ·  a SpaceX careers page', 'Reads the board\'s own public page or API: SpaceX careers, Handshake AI, Surge AI, Greenhouse, Ashby and Lever. Free. Lists every posting, and spots postings that are taken down.'],
   exa: ['Any public job board, like https://work.mercor.com/explore', 'Finds the board\'s posting pages in Exa\'s search index, without contacting the board. Works where a site blocks automated visitors. About $0.50 a check. It can miss postings, so removals aren\'t marked.'],
 };
 const srcMode = (f) => (f.elements.type.value === 'linkedin' ? 'linkedin' : f.elements.method.value); // f.method is the form's own GET/POST

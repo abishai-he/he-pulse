@@ -51,6 +51,7 @@ async function refreshSource(env, src) {
 const currentRules = (f) => { try { return JSON.parse(f)?.rules_v === RULES_V; } catch { return false; } };
 // What the model is told about a board whose postings are all contributor work (so none is taken for a staff job).
 const boardContext = (cfg) => cfg.kind === 'handshake' || cfg.from === 'handshake' ? 'Handshake AI opportunities: every posting is a paid, project-based contributor opportunity on Handshake\'s AI data work (Handshake AI Fellowship).'
+  : cfg.kind === 'surge' || cfg.from === 'surge' ? 'Surge AI workforce: every posting is a paid, remote expert contractor role training and evaluating frontier AI models for Surge\'s clients (AI labs).'
   : cfg.kind === 'exa' && cfg.site === 'work.mercor.com' ? 'Mercor expert marketplace: every posting is a paid expert or contractor opportunity doing AI data work for Mercor\'s clients.' : null;
 
 // Reads up to BATCH pending postings (optionally for one source): fetches the description if needed, skips the model

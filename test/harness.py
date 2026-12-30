@@ -119,6 +119,20 @@ def hs_detail(title, body):
 HS_PAGES = {'physics-expert': hs_detail('Physics Expert', 'Handshake is seeking Physics PhDs to evaluate AI-generated content on classical mechanics, electromagnetism and quantum mechanics. Fully remote, 5–20 hours a week.'),
             'finance-professional': hs_detail('Finance Professional', 'Handshake is seeking finance professionals with 3+ years in corporate finance or FP&A to review AI financial analysis. Remote, part-time.')}
 
+
+# A cut-down Surge AI workforce page (Webflow list items with data-job fields) and one opening's page.
+def surge_item(slug, title, sub, role):
+    return (f'<div data-slug="{slug}" role="listitem"><a href="/workforce/{slug}"><div><div data-job="title">{title}</div></div></a>'
+            f'<div><div data-job="location">Remote</div></div><div data-job="pay-rate">Contractor</div><div data-job="subtitle">{sub}</div>'
+            f'<div data-job="about"><p>Our mission is to raise AGI.</p></div><div data-job="the-role"><p>{role}</p></div>'
+            f'<div data-job="looking-for"><ul><li><strong>Pedigree</strong> – Current or former partner</li></ul></div><div data-job="might-do"><ul><li>Rewriting model analyses</li></ul></div>'
+            f'<div data-job="apply"><p>Please email talent@surgehq.ai</p></div></div>')
+SURGE_LIST = ('<html><head><title>Workforce | Surge AI</title></head><body><nav>Blog Careers Login</nav><h2>Current openings</h2><div role="list">'
+              + surge_item('investment-banker-bulge-bracket', 'Investment Banker', 'Bulge Bracket or Equivalent', 'You will translate dealmaking rigor into datasets for training AI.')
+              + surge_item('university-professor', 'University Professor', '', 'Surge is seeking professors to help train AI.') + '</div></body></html>')
+SURGE_DETAIL = ('<html><head></head><body><nav>Blog Login</nav><main><p>$200–400 / hour, contractor</p><h2>Investment Banker</h2><p>About</p><p>Our mission is to raise AGI.</p>'
+                '<h3>The Role</h3><p>You will translate dealmaking rigor into datasets for training AI, structuring M&amp;A scenarios.</p><h3>How to Apply</h3><p>Please email</p></main></body></html>')
+
 def route_out(route):
     url = route.request.url
     if url.startswith('https://treg.to/call/'):
@@ -168,6 +182,11 @@ def route_out(route):
         lines = ['Our pricing for AI training data, updated weekly by the team.', 'Starter plan for research labs with expert reviewers included.']
         if v >= 2: lines.append('Enterprise plan with private codebases and dedicated expert pods.')
         return route.fulfill(status=200, content_type='text/html', body='<html><nav>Menu items here for navigation</nav><main>' + ''.join(f'<p>{l}</p>' for l in lines) + '</main></html>')
+    if url.startswith('https://surgehq.ai/workforce'):
+        CALLS.setdefault('surge', []).append(url)
+        if url.rstrip('/') == 'https://surgehq.ai/workforce': return route.fulfill(status=200, content_type='text/html', body=SURGE_LIST)
+        if url.endswith('/investment-banker-bulge-bracket'): return route.fulfill(status=200, content_type='text/html', body=SURGE_DETAIL)
+        return route.fulfill(status=404, body='')
     if url.startswith('https://joinhandshake.com/ai/opportunities/'):
         CALLS.setdefault('hs', []).append(url)
         slug = url.split('/ai/opportunities/')[1].strip('/')
@@ -650,6 +669,26 @@ def main():
         pg.wait_for_timeout(500)
         back = json.loads(sql("SELECT config FROM sources WHERE id = ?", [hsrc['id']], 'all')['results'][0]['config'])
         check('…and back to Direct', back['kind'] == 'handshake' and back['method'] == 'direct', json.dumps(back))
+
+        # ---- Surge AI: its workforce page read directly (openings with full descriptions; each opening's page adds the pay)
+        pg.goto(ORIGIN + '/#sources'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#f-src')
+        pg.select_option('#f-src select[name=competitor_id]', '__new'); pg.fill('#f-src input[name=new_name]', 'Surge')
+        pg.fill('#f-src input[name=url]', 'https://surgehq.ai/workforce')
+        pg.click('#f-src button.p')
+        pg.wait_for_function("() => document.querySelector('#toast').innerText.includes('All postings read')", timeout=60000)
+        ssrc = sql("SELECT id, config FROM sources WHERE url = 'https://surgehq.ai/workforce'", [], 'all')['results'][0]
+        sj = sql("SELECT ext, title, location, url, posted_at, meta, content, status FROM jobs WHERE source_id = ? ORDER BY ext", [ssrc['id']], 'all')['results']
+        ib = next((j for j in sj if j['ext'] == 'investment-banker-bulge-bracket'), {})
+        su = [u for _, u in CALLS['prompts'] if 'Title: Investment Banker' in u]
+        check('Surge AI workforce read directly: 2 openings with subtitles, remote, dated when first seen, all read; the opening page adds the pay',
+              json.loads(ssrc['config'])['kind'] == 'surge' and [j['ext'] for j in sj] == ['investment-banker-bulge-bracket', 'university-professor'] and ib.get('title') == 'Investment Banker (Bulge Bracket or Equivalent)'
+              and all(j['location'] == 'Remote' and j['posted_at'] and j['status'] == 'analysed' for j in sj) and 'Pay: $200–400 / hour' in (ib.get('content') or '')
+              and 'First seen' in ib.get('meta', '') and ib.get('url') == 'https://surgehq.ai/workforce/investment-banker-bulge-bracket', json.dumps([(j['ext'], j['title'], j['location'], j['status']) for j in sj]))
+        check('Surge postings are read with its board context (every opening is a paid expert contractor role), and the professor uses the listing\'s own description',
+              su and su[-1].startswith('Board: Surge AI workforce') and 'Surge is seeking professors' in (next((j for j in sj if j['ext'] == 'university-professor'), {}).get('content') or ''), (su or [''])[-1][:90])
+        sx = pg.evaluate('''async () => { const b = await import('/src/boards.js'); const c = b.parseSource('https://surgehq.ai/workforce', { type: 'board', method: 'exa' });
+          return [b.readMethods('https://surgehq.ai/workforce'), c.sites, b.exaExt(c, 'https://surgehq.ai/workforce/startup-ceo'), b.exaExt(c, 'https://surgehq.ai/workforce'), b.exaExt(c, 'https://surgehq.ai/blog/x')]; }''')
+        check('Surge can also be read through Exa, with the same posting ids', sx == [['direct', 'exa'], ['surgehq.ai'], 'startup-ceo', None, None], json.dumps(sx))
 
         # ---- no model key: descriptions are still fetched (and can be opened); postings stay waiting to be read
         sql("UPDATE jobs SET status = 'pending', content = NULL, content_hash = NULL, fields = NULL WHERE source_id = ?", [hsrc['id']], 'run')
