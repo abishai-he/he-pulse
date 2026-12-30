@@ -362,3 +362,13 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - Turing's duplicate LinkedIn source (`src-d868a878`).
   - The old local copy on port 8787 is still spending treg credit hourly.
   - Re-add `TREG_TOKEN` on the Worker.
+
+## 25. Surge AI's workforce page (30 Dec 2026, 18:15 IST)
+
+- **Given by the user:** `https://surgehq.ai/workforce`, where Surge lists its expert openings.
+- **Checked:** public, robots.txt allows it, and the openings and their full descriptions are in the page's HTML. Each opening's page adds its pay ($200–400/hour). 7 remote contractor openings today: lawyer, journalist, VC partner, startup CEO, consultant, investment banker, professor.
+- **Built:**
+  - a Direct reader for it, with Exa as the alternative and the same posting IDs;
+  - board context for the model;
+  - openings dated when first seen, since the page shows no dates.
+- **Live:** added to Surge as a source, due now, so the hourly run picks it up. 93 of 93 tests pass, and it was pushed (`5125be4`).
