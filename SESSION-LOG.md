@@ -323,3 +323,17 @@ The project spec is `spec.md`, which has its own change log. This file covers th
 - The guide item was deleted from the live database. 90 of 90 tests pass, and it was pushed.
 - **Note:** Mercor's stored item from futurumgroup.com (an analyst firm's write-up of Mercor's Cathedral partnership) came in before these rules. It stays, because it's about a specific Mercor event.
 - **23:22 IST:** dropdown arrows fixed: a chevron centred 13px from the right edge, with room for the text, in both themes. 90 of 90 tests pass, and it was pushed.
+
+## 23. treg live, credits, and a Lead-IQ side discussion (30 Dec 2026, 16:03 IST)
+
+- **28 Dec, 23:22 IST:** dropdown arrows fixed (spec row 42).
+- **29 Dec:** the user added `TREG_TOKEN` to the live Worker as a secret. The first treg calls ran at 16:05 UTC (LinkedIn job descriptions, news, papers, funding).
+- **30 Dec:** treg balance $0.668 left of $1 ($0.332 spent, 299 calls). HE Pulse's weekly treg use is about $0.05–0.10, so it lasts about 7–12 weeks at the current watches.
+- **Lead-IQ (side discussion, logged in Lead-IQ's own spec, row 67):**
+  - Re-qualifying about 10k previously qualified leads: advice to import the existing labels, segment with rules, and send only the gaps to the model in batches.
+  - Estimate for 2,000 leads at 20k tokens each: about $4.70–5.80 on `gpt-oss-120b`, about 35 minutes at 10 at a time.
+  - The queue default was changed from 5 to 10 leads at a time and pushed (`a6ecb77`).
+  - Lead-IQ gets profile context from the uploaded file's columns (or Apify lead search), never from treg. Adding a treg fetch for submitted profiles was offered, not built.
+  - The Lead-IQ repo's `docs/spec.md` still has an older uncommitted partial copy, left as it was.
+  - The OpenRouter balance couldn't be checked: the key is only on the Worker. About $8 covers the 2,000-lead run.
+- **Scope for the rest of this session:** HE Pulse only, at the user's request.
