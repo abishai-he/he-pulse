@@ -383,3 +383,13 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - Mercor's live source was switched to treg, with its error cleared.
 - 92 of 92 tests pass, and it was pushed (`2d7b990`). LinkedIn sources need `TREG_TOKEN` on the Worker to work.
 - **13:33 IST:** the user added `TREG_TOKEN` to the Worker. Mercor's "no new postings" came from stale data (backfilled 22 Dec, not re-checked since). Added **Refresh now** to the snapshot (re-reads the company's job sources, then reads new postings) and a "job sources last checked" line. 93 of 93 tests pass, and it was pushed.
+
+## 27. News dates from the source (02 Jan 2027, 13:44 IST)
+
+- **Reported by the user:** a Scale AI blog post from 23 July 2026 was shown with today's date. Dates should come from the source.
+- **Cause:** Grok dated it 1 Jan 2027. The page's article date says 23 July; its other timestamp is when the page was served.
+- **Fixed:**
+  - Dates are read from the source: the article date in the page's structured data or date tags, or the X post ID. Grok's date is a labelled fallback.
+  - Items the source dates before the window are dropped.
+- **Stored items corrected:** 10 of 21 were mis-dated older posts (7 Scale AI, 3 Surge) and were removed. 7 are now confirmed; 4 are labelled "date not confirmed".
+- 95 of 95 tests pass, and it was pushed (`3809c16`).
