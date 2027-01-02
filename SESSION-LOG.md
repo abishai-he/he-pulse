@@ -372,3 +372,13 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - board context for the model;
   - openings dated when first seen, since the page shows no dates.
 - **Live:** added to Surge as a source, due now, so the hourly run picks it up. 93 of 93 tests pass, and it was pushed (`5125be4`).
+
+## 26. Apify removed (02 Jan 2027, 10:49 IST)
+
+- **Reported by the user:** "APIFY_TOKEN is not set on the Worker" on a LinkedIn source; Apify won't be used.
+- **Cause:** Mercor's LinkedIn source (created as "auto") fell back to Apify because the Worker still has no `TREG_TOKEN`.
+- **Fixed:**
+  - every LinkedIn source is read through treg;
+  - the Apify code, setting, status and docs are removed;
+  - Mercor's live source was switched to treg, with its error cleared.
+- 92 of 92 tests pass, and it was pushed (`2d7b990`). LinkedIn sources need `TREG_TOKEN` on the Worker to work.
