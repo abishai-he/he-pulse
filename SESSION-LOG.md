@@ -393,3 +393,13 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - Items the source dates before the window are dropped.
 - **Stored items corrected:** 10 of 21 were mis-dated older posts (7 Scale AI, 3 Surge) and were removed. 7 are now confirmed; 4 are labelled "date not confirmed".
 - 95 of 95 tests pass, and it was pushed (`3809c16`).
+
+## 28. Signals: actions, not media talk (02 Jan 2027, 15:28 IST)
+
+- **Reported by the user:** Scale AI's recent signal was media coverage of what its founder said at an event. Signals should be what the company does or publishes: benchmarks, collaborations, partnerships, events, new business-unit expansion, senior leadership or domain hiring, investments.
+- **Fixed (both the treg news sorting and Grok):**
+  - only the company's own actions are kept; media talk, profiles, gossip, speculation and commentary are dropped;
+  - new types: Partnerships & customers, Expansion & restructuring, Leadership & hiring;
+  - one item per event, using event keys.
+- **Also fixed:** forms no longer lose typed input when the page redraws during a refresh.
+- **Stored items:** 5 media-talk items and 8 repeats removed, 8 retyped. News items: 20 → 7. 98 of 98 tests pass, and it was pushed (`2f8d30b`).
