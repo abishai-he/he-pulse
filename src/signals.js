@@ -208,6 +208,51 @@ export function grokParse(body) {
   return { items: Array.isArray(items) ? items : [], cited, raw: text };
 }
 const sameLink = (a, b) => { const n = (u) => String(u).replace(/^https?:\/\/(www\.|mobile\.)?/, '').replace(/twitter\.com/, 'x.com').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase(); return n(a) === n(b); };
+// ---- The date an item was published, from the source itself (not from Grok, which can be wrong):
+//   X posts: from the post's id (its first bits are the time it was posted).
+//   Web pages: the article's datePublished in its structured data (Article, BlogPosting, NewsArticle… but never the page's
+//   own WebPage timestamp, which is when the page was served), then article:published_time / og / date meta tags, then <time>.
+const ARTICLE = /^(Article|NewsArticle|BlogPosting|TechArticle|ScholarlyArticle|Report|PressRelease|AnalysisNewsArticle|ReportageNewsArticle|SocialMediaPosting|Blog)$/;
+export function xPostDate(url) {
+  const id = String(url).match(/\/status\/(\d{15,20})/)?.[1];
+  if (!id) return null;
+  const ms = Number(BigInt(id) >> 22n) + 1288834974657;
+  return ms > 1.2e12 && ms < Date.now() + 86400000 ? new Date(ms).toISOString() : null;
+}
+export function pageDate(html) {
+  const h = String(html);
+  const found = [];
+  for (const m of h.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    let j; try { j = JSON.parse(m[1].trim()); } catch { continue; }
+    const walk = (o) => {
+      if (!o || typeof o !== 'object') return;
+      if (Array.isArray(o)) return o.forEach(walk);
+      const types = [].concat(o['@type'] || []).map(String);
+      if (types.some((t) => ARTICLE.test(t)) && o.datePublished) found.push(o.datePublished);
+      for (const k of ['@graph', 'mainEntity', 'mainEntityOfPage', 'hasPart', 'itemListElement']) if (o[k] && typeof o[k] === 'object') walk(o[k]);
+    };
+    walk(j);
+  }
+  const meta = (re) => h.match(re)?.[1];
+  const candidates = [found[0],
+    meta(/<meta[^>]+(?:property|name)=["'](?:article:published_time|og:published_time|og:article:published_time)["'][^>]*content=["']([^"']+)/i),
+    meta(/<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']article:published_time["']/i),
+    meta(/<meta[^>]+(?:name|itemprop)=["'](?:datePublished|date|pubdate|publishdate|DC\.date\.issued|parsely-pub-date|sailthru\.date)["'][^>]*content=["']([^"']+)/i),
+    meta(/<time[^>]+datetime=["']([^"']+)["'][^>]*>/i)];
+  for (const c of candidates) { const d = dateOf(c); if (d) return d; }
+  return null;
+}
+async function sourceDate(url) {
+  const x = xPostDate(url);
+  if (x) return { date: x, from: 'x' };
+  try {
+    const res = await fetch(url, { headers: { 'user-agent': 'HE-Pulse date check', accept: 'text/html,*/*' }, redirect: 'follow', signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return null;
+    const d = pageDate((await res.text()).slice(0, 600000));
+    return d ? { date: d, from: 'page' } : null;
+  } catch { return null; }
+}
+
 // What kind of source an item comes from, or null when it isn't an account-level source: the company's own site, an X post,
 // or a news outlet. Pages that look like guides, comparisons, lists, reviews or directories are refused unless they're on the
 // company's own site, whatever Grok says they are.
@@ -249,6 +294,16 @@ async function fetchGrok(env, w, company) {
     if (!kind) { reasons.not_primary++; continue; } // a guide, comparison, list or other third-party page: not an account-level event
     out.push({ key: url, type: TYPES.includes(x.type) ? x.type : 'Other', title: s(x.title, 200), text: s(x.summary, 600), url, date, author: kind });
   }
+  // The date is taken from the source itself where it can be read; an item the source shows as older than the window is dropped.
+  const dates = await Promise.all(out.map((x) => sourceDate(x.url)));
+  const kept = [];
+  out.forEach((x, n) => {
+    const d = dates[n];
+    if (d) { x.date = d.date; x.dateSource = d.from; if (Date.parse(d.date) < since) { reasons.old++; return; } }
+    else x.dateSource = 'grok';
+    kept.push(x);
+  });
+  out.length = 0; out.push(...kept);
   const dropped = reasons.uncited + reasons.old + reasons.not_primary;
   return { cost: cost.usd, costDetail: { ...cost, dropped: reasons }, dropped, items: out, sorted: true, raw: grokParse(body).raw.slice(0, 20000) };
 }
@@ -316,10 +371,12 @@ export async function checkWatchNow(env, w, company) {
       if (!x.about) { skipped++; continue; }
       const key = x.key || x.url || (await hash(`${x.title}|${x.text}`));
       const id = `${w.competitor_id}:${await hash(key)}`;
-      stmts.push(db.prepare(`INSERT OR IGNORE INTO signals (id, competitor_id, watch_id, kind, type, title, text, url, author, published_at, found_at, check_id, last_seen_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?11)`)
-        .bind(id, w.competitor_id, w.id, w.kind, x.type || 'Other', x.title, x.text, x.url, x.author, x.date, now, checkId));
-      stmts.push(db.prepare('UPDATE signals SET last_seen_at = ?2 WHERE id = ?1').bind(id, now)); // found again: when it was last seen
+      stmts.push(db.prepare(`INSERT OR IGNORE INTO signals (id, competitor_id, watch_id, kind, type, title, text, url, author, published_at, found_at, check_id, last_seen_at, date_source)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?11, ?13)`)
+        .bind(id, w.competitor_id, w.id, w.kind, x.type || 'Other', x.title, x.text, x.url, x.author, x.date, now, checkId, x.dateSource || null));
+      // found again: when it was last seen, and its date if this time it came from the source itself
+      stmts.push(db.prepare(`UPDATE signals SET last_seen_at = ?2, published_at = CASE WHEN ?3 IN ('page', 'x') THEN ?4 ELSE published_at END,
+        date_source = CASE WHEN ?3 IN ('page', 'x') THEN ?3 ELSE date_source END WHERE id = ?1`).bind(id, now, x.dateSource || null, x.date));
     }
     if (stmts.length) {
       const before = (await db.prepare('SELECT COUNT(*) AS n FROM signals WHERE watch_id = ?1').bind(w.id).first())?.n ?? 0;

@@ -56,7 +56,7 @@ export function ensure(env, parseSource) {
       ]);
     }
     // Columns added after the first release (ALTER fails harmlessly once the column exists)
-    for (const q of ['ALTER TABLE competitors ADD COLUMN logo TEXT', 'ALTER TABLE competitors ADD COLUMN logo_checked_at INTEGER', 'ALTER TABLE signal_watches ADD COLUMN last_cost REAL', 'ALTER TABLE signals ADD COLUMN check_id TEXT', 'ALTER TABLE signals ADD COLUMN last_seen_at INTEGER']) { try { await db.prepare(q).run(); } catch {} }
+    for (const q of ['ALTER TABLE competitors ADD COLUMN logo TEXT', 'ALTER TABLE competitors ADD COLUMN logo_checked_at INTEGER', 'ALTER TABLE signal_watches ADD COLUMN last_cost REAL', 'ALTER TABLE signals ADD COLUMN check_id TEXT', 'ALTER TABLE signals ADD COLUMN last_seen_at INTEGER', 'ALTER TABLE signals ADD COLUMN date_source TEXT']) { try { await db.prepare(q).run(); } catch {} }
     await addDefaultWatches(env);
   })().catch((e) => { ready = null; throw e; }));
 }
