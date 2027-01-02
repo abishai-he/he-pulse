@@ -630,7 +630,7 @@ const KIND_HELP = {
   news: ['Search words', 'The company name, e.g. Mercor'], papers: ['Search words', 'The company or benchmark name, e.g. APEX Mercor'],
   funding: ['Company domain', 'mercor.com'], li_company: ['LinkedIn company page', 'https://www.linkedin.com/company/mercor-ai'],
   li_person: ['Their LinkedIn profile', 'https://www.linkedin.com/in/…'], x_person: ['Their X handle', '@handle'], website: ['Page link', 'https://company.com/blog'],
-  grok_news: ['Company name (+ X handles, optional)', 'Mercor @mercor_ai @BrendanFoody'],
+  grok_news: ['Company name (+ known X handles, as hints)', 'Mercor @mercor_ai @BrendanFoody (X is still searched in full)'],
 };
 const sigDate = (g) => g.published_at || (g.found_at ? new Date(g.found_at).toISOString() : null);
 function signalRow(g, showComp) {

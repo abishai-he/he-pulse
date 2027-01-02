@@ -403,3 +403,13 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - one item per event, using event keys.
 - **Also fixed:** forms no longer lose typed input when the page redraws during a refresh.
 - **Stored items:** 5 media-talk items and 8 repeats removed, 8 retyped. News items: 20 → 7. 98 of 98 tests pass, and it was pushed (`2f8d30b`).
+
+## 29. Grok: all of X, system prompts for both apps (02 Jan 2027, 15:47 IST)
+
+- **User:** handles shouldn't be the only source. Grok is the source of truth for anything major, whether the company's account, a new joiner, someone leaving, or a partner pushed it. The system prompt should say so, aligned with what each app needs.
+- **HE Pulse:**
+  - X search is never limited to handles (handles are now hints only);
+  - posts by people joining or leaving and by partners are asked for and accepted;
+  - new system prompt: the live source of truth on **competitors' moves**.
+- **Lead-IQ:** new system prompt: the live source of truth on **prospect and customer accounts**, for sales signals (data needs, data hiring, vendors used, launches, deals, joins and departures; no funding). Its X search was already open. 42 of 42 Lead-IQ tests pass. Its commit and push were blocked and are pending the user's approval.
+- The earlier "save X handles to cut cost" suggestion is withdrawn. 99 of 99 HE Pulse tests pass.

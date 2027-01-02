@@ -552,7 +552,10 @@ def main():
         check('News that is media talk (what the CEO said at an event) is dropped, and the same layoffs reported twice are kept once',
               not any('said at' in (x['title'] or '') for x in sg) and sum('layoff' in (x['title'] or '').lower() or 'cuts jobs' in (x['title'] or '').lower() for x in sg) == 1
               and any(x['type'] == 'Expansion & restructuring' for x in sg), json.dumps([(x['title'], x['type']) for x in sg if x['kind'] == 'news']))
-        sp = pg.evaluate("async () => { const m = await import('/src/signals.js'); return m.grokRequest({ target: 'Mercor' }, { name: 'Mercor', website: 'mercor.com' }).input[0].content; }")
+        sp = pg.evaluate("async () => { const m = await import('/src/signals.js'); return m.grokRequest({ target: 'Mercor' }, { name: 'Mercor', website: 'mercor.com' }).input.map((x) => x.content).join(' '); }")
+        check('Grok searches all of X: posts by anyone announcing they joined or left, and partners announcing work with the company, are asked for and accepted',
+              'across all of X' in sp and 'joined or left' in sp and pg.evaluate('''async () => { const m = await import('/src/signals.js'); const c = { website: 'https://mercor.com' };
+                return [m.sourceKind({ source_kind: 'person X (joined or left)' }, 'https://x.com/jane/status/1874000000000000000', c), m.sourceKind({ source_kind: 'partner X' }, 'https://x.com/openai/status/1874000000000000001', c)]; }''') == ['Person on X', 'Partner on X'])
         check('Grok is asked for the company\'s own actions (launches, benchmarks, deals, events, expansion, hires, funding), not media talk, one item per action',
               'actions Mercor' in sp and 'Do NOT keep: media coverage of what founders or executives said' in sp and 'Expansion & restructuring' in sp and '"event"' in sp, sp[:200])
         check('Types come from the model for news and company posts; funding and people posts are typed directly',
@@ -764,9 +767,9 @@ def main():
         xs = next((t for t in req['tools'] if t['type'] == 'x_search'), {})
         check('Grok watch: target tidied (name + X handles); without XAI_API_KEY it says so and nothing is spent',
               gw[0] == 200 and gw[1]['watch']['target'] == 'Mercor @mercor_ai @BrendanFoody' and gw[1]['watch']['label'] == 'Mercor' and 'XAI_API_KEY' in (nokey.get('error') or '') and len(CALLS['grok']) == 1, json.dumps([gw, nokey]))
-        check('Grok request: grok-4.3, live web search + X search limited to the last 7 days and the given handles, max 3 turns, key as Bearer',
-              auth == 'Bearer test-xai' and req['model'] == 'grok-4.3' and {'type': 'web_search'} in req['tools'] and xs.get('allowed_x_handles') == ['mercor_ai', 'BrendanFoody']
-              and len(xs.get('from_date', '')) == 10 and xs['from_date'] < xs['to_date'] and req['max_turns'] == 3 and 'Mercor' in req['input'][0]['content'], json.dumps(req)[:300])
+        check('Grok request: a system prompt (HE Pulse\'s live source of truth on competitors), grok-4.3, live web + X search over the last 7 days across all of X (handles only as hints), max 3 turns',
+              auth == 'Bearer test-xai' and req['model'] == 'grok-4.3' and {'type': 'web_search'} in req['tools'] and 'allowed_x_handles' not in xs and '@mercor_ai, @BrendanFoody' in req['input'][1]['content']
+              and len(xs.get('from_date', '')) == 10 and xs['from_date'] < xs['to_date'] and req['max_turns'] == 3 and 'Mercor' in req['input'][1]['content'] and req['input'][0]['role'] == 'system' and 'source of truth for HE Pulse' in req['input'][0]['content'] and 'competitors' in req['input'][0]['content'], json.dumps(req)[:300])
         gs = sql("SELECT title, url, type, author, published_at FROM signals WHERE watch_id = ? ORDER BY title", [gw[1]['watch']['id']], 'all')['results']
         check('Grok items: kept only if cited, recent and first-hand (an invented link, an old story and a third-party comparison guide dropped); X links matched across twitter.com/x.com',
               [g['title'] for g in gs] == ['CEO post on hiring experts', 'Mercor launches APEX-Agents benchmark'] and gr.get('dropped') == 4 and gs[0]['author'] == 'Leader on X' and gs[1]['author'] == 'News'
@@ -779,7 +782,7 @@ def main():
         check('Source rules: comparison guides, lists, profiles without a post and unnamed blogs are refused; the company\'s own site (any subdomain) and news outlets are kept',
               sk == [None, 'Company site', 'News', None, None, None], json.dumps(sk))
         check('The prompt asks only for what the company itself did, first-hand sources first, and rules out guides and comparisons',
-              'itself took or published' in req['input'][0]['content'] and 'Never use as a source: guides, comparisons' in req['input'][0]['content'] and 'source_kind' in req['input'][0]['content'])
+              'itself took or published' in req['input'][1]['content'] and 'Never use as a source: guides, comparisons' in req['input'][1]['content'] and 'source_kind' in req['input'][1]['content'])
         gd = sql("SELECT title, published_at, date_source FROM signals WHERE watch_id = ? ORDER BY title", [gw[1]['watch']['id']], 'all')['results']
         check('Item dates come from the source: the article\'s date on its page (not the page\'s own timestamp), the X post\'s id; a story Grok dated today but its page dates July is dropped',
               [g['date_source'] for g in gd] == ['x', 'page'] and all(g['published_at'][:10] == time.strftime('%Y-%m-%d', time.gmtime()) or g['published_at'][:10] == time.strftime('%Y-%m-%d') for g in gd)

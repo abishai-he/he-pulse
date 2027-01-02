@@ -27,9 +27,9 @@ const ACTIONS = `Keep only an action the company itself took or published:
 - a deal, collaboration or client relationship with an AI lab such as OpenAI, Anthropic, Google DeepMind, Meta, xAI ("Lab partnerships"), or with any other company, including customer wins and losses ("Partnerships & customers");
 - an event it hosted, sponsored or presented at ("Events");
 - expansion or restructuring: a new business unit, market, office or region, a pivot, layoffs ("Expansion & restructuring");
-- senior leadership or domain-expert hires, appointments and departures at the company ("Leadership & hiring");
+- senior leadership or domain-expert hires, appointments and departures at the company, including people announcing on X or LinkedIn that they joined or left it ("Leadership & hiring");
 - funding, investments it made or received, acquisitions ("Funding");
-- a post by the company's own official account or its current leaders announcing one of these ("Key people posts").
+- a post by the company's own official account or its current leaders announcing one of these ("Key people posts"); a partner's or customer's post announcing work with the company counts as a partnership.
 Do NOT keep: media coverage of what founders or executives said (interviews, remarks at events, opinions, predictions, apologies), profiles and wealth stories, speculation, rumours, gossip or controversy coverage, op-eds, rankings and lists, pieces that only mention the company, regulatory or political commentary about it, or news about former founders or employees in their new roles elsewhere.`;
 export const KINDS = {
   news: { label: 'News', what: 'Funding, launches, lab partnerships and events in the news', endpoint: 'treg.web.search.news' },
@@ -182,21 +182,27 @@ async function fetchWatch(env, w, company) {
 // out from the usage counts Grok reports (tokens, web searches, X posts and profiles fetched) at xAI's listed prices.
 export const GROK = { url: 'https://api.grok.com/v1/responses', model: 'grok-4.3', inUsd: 1.25, cachedUsd: 0.20, outUsd: 2.5, webCall: 0.005, xPost: 0.005, xUser: 0.01, maxTurns: 3 };
 const ymd = (t) => new Date(t).toISOString().slice(0, 10);
+// The system prompt: what HE Pulse needs from Grok. Grok is the live source of truth for what a competitor did, from anyone who
+// pushed it first (the competitor, its leaders, people joining or leaving, partners, customers, labs, news), not only its own accounts.
+export const GROK_SYSTEM = `You are the live source of truth for HE Pulse, Human Edge's competitor-intelligence tool. Human Edge is an AI data company (expert human data and RL tasks, never-published codebases, enterprise data, gaming and video, language and speech data). The companies you are asked about are its competitors: AI training-data vendors and expert marketplaces.
+Your job is to find every major thing that happened at the competitor in the period, wherever it was first pushed: its own website and accounts, posts by its founders and leaders, posts by people announcing they joined or left it, posts by partners, customers or AI labs announcing work with it, and reputable news reports of dated actions. The team needs to see what the competitor is doing: what it launched or published (products, benchmarks, research), who it works with, won or lost (AI labs, customers, partners), where it is expanding or cutting (business units, markets, offices, restructuring), who joined or left it (senior leaders and domain experts), and money raised, invested or spent on acquisitions.
+Search the live web and all of X. Never limit X to the competitor's own accounts. Report only facts stated in sources, each cited to the exact page or post you opened and dated from that source. Leave out media talk (interviews, remarks, opinions, predictions, profiles, gossip), speculation and anything that is not an action by the competitor. Answer only with the JSON you are asked for.`;
 export function grokRequest(w, company, now = Date.now(), model = GROK.model) {
   const handles = [...w.target.matchAll(/@(\w{1,15})/g)].map((m) => m[1]);
   const name = w.target.replace(/@\w{1,15}/g, '').trim() || company.name;
   const from = ymd(now - 7 * 86400000), to = ymd(now + 86400000);
+  // X search is never limited to the company's own accounts: Grok is the source of truth for anything major about the company on X,
+  // whoever posts it (the company, its leaders, people joining or leaving, partners). Handles given on the watch are hints only.
   const x = { type: 'x_search', from_date: from, to_date: to };
-  if (handles.length) x.allowed_x_handles = handles;
   const site = company.website ? String(company.website).replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '') : null;
   const prompt = `Report the actions ${name}${site ? ` (${site})` : ''}, an AI training-data / AI data company, itself took or published between ${from} and ${ymd(now)}.
 ${ACTIONS}
-How to search: first use X search to find ${name}'s official X account${handles.length ? ` (${handles.map((h) => '@' + h).join(', ')})` : ''} and its current founders' or leaders' accounts, and read their posts from this period. Then search the web for ${site ? `${site} (its blog, newsroom, press pages) and ` : ''}news reports of specific actions.
-Allowed sources, in this order: (1) ${name}'s own website, blog, newsroom or docs; (2) posts by ${name}'s official X account or its current founders and leaders; (3) established news outlets (e.g. Reuters, Bloomberg, TechCrunch, The Information, Business Insider, Forbes, Axios, the FT, the WSJ) reporting a specific, dated action by ${name}.
+How to search: use X search across all of X, not only ${name}'s own accounts. Read posts from this period by ${name}'s official account${handles.length ? ` (known: ${handles.map((h) => '@' + h).join(', ')})` : ''} and its current founders and leaders, and search X for posts by anyone announcing something major about ${name}: people saying they joined or left it (senior or domain-expert roles), and partners, customers or labs announcing work with it. Then search the web for ${site ? `${site} (its blog, newsroom, press pages) and ` : ''}news reports of specific actions.
+Allowed sources, in this order: (1) ${name}'s own website, blog, newsroom or docs; (2) posts on X by ${name}'s official account, its current founders and leaders, a person announcing they joined or left ${name}, or a partner, customer or lab announcing work with ${name}; (3) established news outlets (e.g. Reuters, Bloomberg, TechCrunch, The Information, Business Insider, Forbes, Axios, the FT, the WSJ) reporting a specific, dated action by ${name}.
 Never use as a source: guides, comparisons, "best/top" lists, directories, reviews, how-tos or explainers, aggregators, SEO, affiliate or marketing blogs, job boards, or any page that covers several companies or only mentions ${name} in passing. If a fact appears only on such a page, find ${name}'s own page or post for it and cite that, or leave it out.
 Be careful with other companies or people of the same name. Only facts stated in the source; no opinions or predictions. One item per action (if several outlets report the same one, cite the company's own page or the best report once), with the date the action happened or was announced, from ${from} on. At most 10 items, newest first. If nothing happened, return an empty list.
-Return ONLY this JSON: {"items":[{"date":"YYYY-MM-DD","title":"short factual headline about the action","summary":"1-2 factual sentences","type":"one of: ${TYPES.join(' | ')}","event":"short key for the action","url":"the exact link of the source page or post","source_kind":"company site | company X | leader X | news outlet"}]}`;
-  return { model, input: [{ role: 'user', content: prompt }], tools: [{ type: 'web_search' }, x], max_turns: GROK.maxTurns };
+Return ONLY this JSON: {"items":[{"date":"YYYY-MM-DD","title":"short factual headline about the action","summary":"1-2 factual sentences","type":"one of: ${TYPES.join(' | ')}","event":"short key for the action","url":"the exact link of the source page or post","source_kind":"company site | company X | leader X | person X (joined or left) | partner X | news outlet"}]}`;
+  return { model, input: [{ role: 'system', content: GROK_SYSTEM }, { role: 'user', content: prompt }], tools: [{ type: 'web_search' }, x], max_turns: GROK.maxTurns };
 }
 export function grokCost(usage) {
   const u = usage || {}, t = u.server_side_tool_usage_details || {};
@@ -275,7 +281,11 @@ export function sourceKind(x, url, company) {
   const host = u.hostname.replace(/^(www|mobile)\./, '').toLowerCase();
   const own = company?.website ? String(company.website).replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '').toLowerCase() : null;
   if (own && (host === own || host.endsWith('.' + own))) return 'Company site';
-  if (host === 'x.com' || host === 'twitter.com') return /\/status\/\d+/.test(u.pathname) ? (/leader/i.test(x?.source_kind || '') ? 'Leader on X' : 'Company on X') : null;
+  if (host === 'x.com' || host === 'twitter.com') {
+    if (!/\/status\/\d+/.test(u.pathname)) return null; // a profile, not a post
+    const k = String(x?.source_kind || '');
+    return /leader/i.test(k) ? 'Leader on X' : /person|joined|left/i.test(k) ? 'Person on X' : /partner|customer|lab/i.test(k) ? 'Partner on X' : 'Company on X';
+  }
   if (GENERIC.test(u.pathname) || GENERIC_TITLE.test(String(x?.title || '') + ' ' + u.pathname.replace(/[-_/]/g, ' '))) return null;
   return /news/i.test(x?.source_kind || '') ? 'News' : null; // anything else must be called a news outlet by Grok
 }
