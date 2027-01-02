@@ -413,3 +413,9 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - new system prompt: the live source of truth on **competitors' moves**.
 - **Lead-IQ:** new system prompt: the live source of truth on **prospect and customer accounts**, for sales signals (data needs, data hiring, vendors used, launches, deals, joins and departures; no funding). Its X search was already open. 42 of 42 Lead-IQ tests pass. Its commit and push were blocked and are pending the user's approval.
 - The earlier "save X handles to cut cost" suggestion is withdrawn. 99 of 99 HE Pulse tests pass.
+
+## 30. Lead-IQ side work (02 Jan 2027, 20:49 IST)
+
+- **MCP:** asked whether both apps are ready for MCP. Neither is (cookie sign-in, a whole-state API, no tool descriptions or spending caps). Tools for each were proposed (reads free; cost-bearing actions capped), with HE Pulse suggested first. Not built.
+- **Lead-IQ Add account flow** (logged in Lead-IQ's spec, row 72; pushed as `114aba0`): a dialog asking for company name and LinkedIn company page (required) and website (optional), on Accounts (+ Add account) and in the import preview (New account…). Company-page check, tidied links, duplicate name or page refused. 44 of 44 Lead-IQ tests pass.
+- **Also pushed to Lead-IQ earlier today** (`961f3b7`): its Grok system prompt. That push also deployed another session's unpushed commit `7073c07` (server-side qualification with treg profiles, and Grok account activity).
