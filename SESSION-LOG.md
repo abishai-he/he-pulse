@@ -382,3 +382,4 @@ The project spec is `spec.md`, which has its own change log. This file covers th
   - the Apify code, setting, status and docs are removed;
   - Mercor's live source was switched to treg, with its error cleared.
 - 92 of 92 tests pass, and it was pushed (`2d7b990`). LinkedIn sources need `TREG_TOKEN` on the Worker to work.
+- **13:33 IST:** the user added `TREG_TOKEN` to the Worker. Mercor's "no new postings" came from stale data (backfilled 22 Dec, not re-checked since). Added **Refresh now** to the snapshot (re-reads the company's job sources, then reads new postings) and a "job sources last checked" line. 93 of 93 tests pass, and it was pushed.

@@ -787,6 +787,18 @@ def main():
         pg.locator('[data-raw]').first.click(); pg.wait_for_function("() => [...document.querySelectorAll('.rawp')].some((p) => p.textContent.includes('APEX'))", timeout=10000)
         check('The Signals tab shows the check history (3 checks, spend total) and opens Grok\'s raw answer', 'Check history' in hist and '3 checks' in hist and 'spent $0.174' in hist, hist[hist.find('Check history'):][:200])
 
+        # ---- Refresh now on the snapshot: re-reads all of the company's job sources, then reads new postings
+        pg.goto(ORIGIN + f'/#c/{hcid}'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('.snap [data-act=refreshall]')
+        n_hs = len(CALLS.get('hs', []))
+        pg.evaluate("document.querySelector('#toast').textContent = ''")
+        pg.click('.snap [data-act=refreshall]')
+        pg.wait_for_function("() => /postings? listed/.test(document.querySelector('#toast').innerText)", timeout=60000)
+        rt = pg.inner_text('#toast')
+        pg.wait_for_function("() => document.querySelector('.snap [data-act=refreshall]')?.innerText === 'Refresh now'", timeout=10000)
+        check('Snapshot "Refresh now" re-reads the company\'s job sources and reports what it found; the button and source buttons are free again after',
+              len(CALLS.get('hs', [])) > n_hs and '2 postings listed' in rt and pg.locator('.snap [data-act=refreshall]').inner_text() == 'Refresh now'
+              and 'Job sources last checked today' in pg.inner_text('.snap') and not pg.evaluate('Object.keys(S.busy).length'), json.dumps([rt, pg.locator('.snap [data-act=refreshall]').inner_text(), pg.inner_text('.snap')[-300:], pg.evaluate('S.busy')]))
+
         # ---- snapshot at the top of a company page: hiring this week, Grok's cited news with cost, what isn't covered
         pg.evaluate('load()'); pg.wait_for_timeout(300)
         pg.goto(ORIGIN + f'/#c/{mg}'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('.snap')
