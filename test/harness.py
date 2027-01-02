@@ -194,24 +194,8 @@ def route_out(route):
         if slug in HS_PAGES: return route.fulfill(status=200, content_type='text/html', body=HS_PAGES[slug])
         return route.fulfill(status=404, body='')
     if url.startswith('https://api.apify.com/'):
-        A = CALLS.setdefault('apify', {'runs': [], 'polls': 0})
-        if '/acts/harvestapi~linkedin-job-search/runs' in url and route.request.method == 'POST':
-            A['runs'].append(json.loads(route.request.post_data)); A['polls'] = 0
-            return route.fulfill(status=201, content_type='application/json', body=json.dumps({'data': {'id': f"run{len(A['runs'])}", 'defaultDatasetId': f"ds{len(A['runs'])}", 'status': 'READY'}}))
-        if '/actor-runs/' in url:
-            A['polls'] += 1
-            st = 'RUNNING' if A['polls'] == 1 else 'SUCCEEDED'
-            return route.fulfill(status=200, content_type='application/json', body=json.dumps({'data': {'status': st, 'defaultDatasetId': 'ds', 'usageTotalUsd': 0.012}}))
-        if '/datasets/' in url:
-            mk = lambda i, t, co, uni, d, desc: {'id': i, 'title': t, 'linkedinUrl': f'https://www.linkedin.com/jobs/view/{i}', 'postedDate': d, 'descriptionText': desc,
-                                               'location': {'linkedinText': 'United States (Remote)'}, 'employmentType': 'contract', 'workplaceType': 'remote', 'applicants': 40,
-                                               'salary': {'text': '$90/hr - $150/hr'}, 'company': {'name': co, 'universalName': uni, 'linkedinUrl': f'https://www.linkedin.com/company/{uni}'}}
-            items = [mk('4300000001', 'Finance Expert - AI Training', 'Mercor', 'mercor-ai', '2026-12-20T10:00:00.000Z', 'Mercor is hiring finance professionals to train AI. 5+ years in investment banking or private equity. CFA preferred. Remote, United States.'),
-                     mk('4300000002', 'Physics PhD - AI Tutor', 'Mercor', 'mercor-ai', '2026-12-18T10:00:00.000Z', 'Mercor is hiring physicists. PhD in Physics required. Write and grade graduate-level problems. Remote.'),
-                     mk('4300000001', 'Finance Expert - AI Training', 'Mercor', 'mercor-ai', '2026-12-20T10:00:00.000Z', 'dup'),
-                     mk('4300000003', 'Fire Protection Engineer', 'MERCOR S.A.', 'mercorsa', '2026-12-19T10:00:00.000Z', 'Not the AI company.')]
-            return route.fulfill(status=200, content_type='application/json', body=json.dumps(items))
-        return route.fulfill(status=404, content_type='application/json', body='{}')
+        CALLS['apify_called'] = True
+        return route.fulfill(status=410, body='')
     if url.startswith('https://api.exa.ai/'):
         body = json.loads(route.request.post_data); CALLS.setdefault('exa', []).append(body)
         res = []
@@ -270,7 +254,7 @@ const sqlShim = (q) => ({ q, p: [], bind(...a) { return { ...this, p: a }; },
   async first() { return (await window.__sql(this.q, this.p, 'all')).results[0] ?? null; },
   async run() { return await window.__sql(this.q, this.p, 'run'); } });
 const env = {
-  APP_PASSWORD: '""" + PASSWORD + """', OPENROUTER_API_KEY: 'test-key', EXA_API_KEY: 'test-exa', APIFY_TOKEN: 'test-apify', TREG_TOKEN: 'test-treg',
+  APP_PASSWORD: '""" + PASSWORD + """', OPENROUTER_API_KEY: 'test-key', EXA_API_KEY: 'test-exa', TREG_TOKEN: 'test-treg',
   DB: { prepare: sqlShim, async batch(list) { const out = []; for (const s of list) out.push(await s.all()); return out; } },
   ASSETS: { fetch: async (req) => { const u = new URL(req.url); const p = u.pathname === '/' ? '/index.html' : u.pathname; return realFetch('/public' + p); } },
 };
@@ -506,34 +490,17 @@ def main():
         mid2 = sql("SELECT id FROM competitors WHERE name='Mercor'", [], 'all')['results'][0]['id']
         pg.evaluate(f"""async () => {{ await fetch('/api/competitors/{mid2}', {{ method: 'DELETE' }}); }}""")
 
-        # ---- Mercor's LinkedIn job posts through Apify: run started, checked back, collected; other companies dropped
-        pg.goto(ORIGIN + '/#sources'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#f-src')
-        pg.select_option('#f-src select[name=competitor_id]', '__new'); pg.fill('#f-src input[name=new_name]', 'Mercor')
-        pg.click('#f-src >> text=LinkedIn company')
-        pg.fill('#f-src input[name=url]', 'https://www.linkedin.com/company/mercor-ai?via=apify')
-        pg.click('#f-src button')
-        pg.wait_for_function("() => document.body.innerText.includes('LinkedIn search running')", timeout=20000)
-        try: pg.wait_for_function("() => document.querySelector('#toast').innerText.includes('LinkedIn postings found')", timeout=60000); okli = True
-        except Exception: okli = False
-        A = CALLS.get('apify', {'runs': []})
-        lj = sql("SELECT j.ext, j.title, j.url, j.status FROM jobs j JOIN sources s ON s.id = j.source_id WHERE s.config LIKE '%linkedin-job%' OR s.config LIKE '%\"linkedin\"%' ORDER BY j.ext", [], 'all')['results']
-        check('LinkedIn source: Apify run started with the company page, checked back while running, then collected and read',
-              okli and len(A['runs']) == 1 and A['runs'][0]['company'] == ['https://www.linkedin.com/company/mercor-ai'] and 'postedLimit' not in A['runs'][0] and all(j['status'] == 'analysed' for j in lj), json.dumps(A['runs'][:1]))
-        check('Only Mercor\'s own posts are kept (MERCOR S.A. and duplicates dropped), each linking to LinkedIn',
-              [j['ext'] for j in lj] == ['4300000001', '4300000002'] and lj[0]['url'] == 'https://www.linkedin.com/jobs/view/4300000001', json.dumps([(j['ext'], j['title']) for j in lj]))
-        lsrc = sql("SELECT id FROM sources WHERE config LIKE '%\"linkedin\"%'", [], 'all')['results'][0]['id']
-        sql("UPDATE sources SET next_check_at = 0 WHERE id = ?", [lsrc], 'run')
-        pg.evaluate("async () => { for (let i = 0; i < 3; i++) { const p = []; await window.__worker.default.scheduled({}, window.__env, { waitUntil: (x) => p.push(x) }); await Promise.all(p); } }")
-        check('Weekly run asks only for the past week\'s posts, and the hourly check collects it', len(A['runs']) == 2 and A['runs'][1].get('postedLimit') == 'Past week'
-              and sql("SELECT COUNT(*) AS n FROM meta WHERE k LIKE 'run:%'", [], 'all')['results'][0]['n'] == 0, json.dumps(A['runs'][1:]))
-        mid3 = sql("SELECT id FROM competitors WHERE name='Mercor'", [], 'all')['results'][0]['id']
-        pg.evaluate(f"""async () => {{ await fetch('/api/competitors/{mid3}', {{ method: 'DELETE' }}); }}""")
+        # ---- LinkedIn is always read through treg (Apify removed on 1 Jan 2027), even for sources created as "auto" or with ?via=apify
+        lt = pg.evaluate('''async () => { const b = await import('/src/boards.js');
+          return [b.parseSource('https://www.linkedin.com/company/mercor-ai?via=apify', { type: 'linkedin' }).via, b.useTreg({ kind: 'linkedin', via: 'auto' }), b.useTreg({ kind: 'linkedin', via: 'apify' }), b.useTreg({ kind: 'greenhouse' })]; }''')
+        check('Every LinkedIn source is read through treg, whatever it was created with (auto, ?via=apify)', lt == ['treg', True, True, False], json.dumps(lt))
 
         # ---- Mercor's LinkedIn jobs through treg: company id, the whole list paged, descriptions fetched per job, closed jobs marked
         pg.goto(ORIGIN + '/#sources'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#f-src')
         pg.select_option('#f-src select[name=competitor_id]', '__new'); pg.fill('#f-src input[name=new_name]', 'Mercor')
         pg.click('#f-src >> text=LinkedIn company')
         pg.fill('#f-src input[name=url]', 'https://www.linkedin.com/company/mercor-ai')
+        pg.evaluate("document.querySelector('#toast').textContent = ''")  # the previous test's message mustn't count
         pg.click('#f-src button')
         try: pg.wait_for_function("() => document.querySelector('#toast').innerText.includes('All postings read')", timeout=60000); okt = True
         except Exception: okt = False
@@ -844,6 +811,7 @@ def main():
         back = pg.evaluate("[document.documentElement.dataset.theme, localStorage.getItem('hep-theme')]")
         check('Dark mode toggle switches the theme, relabels the button and remembers the choice',
               th['t'] == 'dark' and th['s'] == 'dark' and th['l'] == 'Switch to light mode' and th['bg'] != 'rgb(255, 255, 255)' and back == ['light', 'light'], f"{th} {back}")
+        check('Nothing ever calls Apify', not CALLS.get('apify_called'))
         check('No errors in the page', not errors, '; '.join(errors[:3]))
         b.close()
     failed = [n for n, ok in results if not ok]

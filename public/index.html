@@ -254,7 +254,7 @@ async function call(path, opts = {}) {
 async function load() {
   try {
     const st = await call('/api/state');
-    Object.assign(S, { competitors: st.competitors, sources: st.sources, jobs: st.jobs, watches: st.watches || [], signals: st.signals || [], checks: st.checks || [], kinds: st.kinds || {}, ready: st.ready, exa: st.exa, apify: st.apify, treg: st.treg, xai: st.xai, db: true, error: null });
+    Object.assign(S, { competitors: st.competitors, sources: st.sources, jobs: st.jobs, watches: st.watches || [], signals: st.signals || [], checks: st.checks || [], kinds: st.kinds || {}, ready: st.ready, exa: st.exa, treg: st.treg, xai: st.xai, db: true, error: null });
   } catch (e) { S.db = false; S.error = e.message; }
   render();
   // Companies with a website but no logo yet (added before logos existed): fetch once
@@ -343,12 +343,9 @@ function nav(route) {
   $('#side-c').innerHTML = S.competitors.map((c) => `<li><a href="#c/${esc(c.id)}"${location.hash.split('/').slice(0, 2).join('/') === `#c/${c.id}` ? ' aria-current="page"' : ''}>${tile(c, 's')}<span class="n">${esc(c.name)}</span><em>${jobsOf(c.id).length || ''}</em></a></li>`).join('') || '<li class="mut sm" style="padding:4px 12px">None yet</li>';
   $('#st-db').innerHTML = S.db === false ? `<span class="dot bad"></span>Not connected: ${esc(S.error || '')}` : S.db ? '<span class="dot on"></span>Saved to the database' : '<span class="dot"></span>Loading…';
   $('#st-ai').innerHTML = S.db ? (S.ready ? `<span class="dot on"></span>Reading postings with a model` : '<span class="dot bad"></span>No model key: postings aren\'t read yet') : '';
-  // LinkedIn job sources run through treg when TREG_TOKEN is set (or Apify, for ?via=apify sources or without treg)
-  if (S.db && S.sources.some((x) => x.config?.kind === 'linkedin')) {
-    const viaApify = S.sources.some((x) => x.config?.kind === 'linkedin' && (x.config.via === 'apify' || !S.treg));
-    $('#st-ai').innerHTML += `<br>${S.treg ? '<span class="dot on"></span>treg connected (LinkedIn, Signals)' : '<span class="dot bad"></span>No treg key: LinkedIn and Signals can\'t be read'}`
-      + (viaApify ? `<br>${S.apify ? '<span class="dot on"></span>Apify connected' : '<span class="dot bad"></span>No Apify token'}` : '');
-  }
+  // LinkedIn job sources are read through treg
+  if (S.db && S.sources.some((x) => x.config?.kind === 'linkedin'))
+    $('#st-ai').innerHTML += `<br>${S.treg ? '<span class="dot on"></span>treg connected (LinkedIn, Signals)' : '<span class="dot bad"></span>No treg key: LinkedIn and Signals can\'t be read'}`;
   if (S.db && S.sources.some((x) => x.config?.kind === 'exa')) $('#st-ai').innerHTML += `<br>${S.exa ? '<span class="dot on"></span>Exa connected (Mercor)' : '<span class="dot bad"></span>No Exa key: Mercor can\'t be read'}`;
 }
 function render() {
@@ -721,7 +718,7 @@ function syncSrcForm(f) {
 }
 // The "Read through" cell: treg for LinkedIn; a Direct / Exa switch for public boards (options the link can't use are off).
 function readCell(s) {
-  if (s.config?.kind === 'linkedin') return `<span class="chip">${s.config.via === 'apify' ? 'Apify' : 'treg'}</span>`;
+  if (s.config?.kind === 'linkedin') return '<span class="chip">treg</span>';
   const cur = s.config?.kind === 'exa' ? 'exa' : 'direct', ms = s.methods || [cur];
   const b = (m, t) => `<button type="button" data-act="method" data-id="${esc(s.id)}" data-m="${m}" aria-pressed="${cur === m}"${!ms.includes(m) ? ` disabled title="${m === 'direct' ? 'This board can\'t be read directly' : 'Exa search can\'t apply this link\'s filters'}"` : ''}>${t}</button>`;
   return `<div class="seg sm" role="group" aria-label="Read through">${b('direct', 'Direct')}${b('exa', 'Exa')}</div>`;
@@ -731,7 +728,7 @@ function sourcesTable(srcs, showComp) {
   return `<table><thead><tr><th>Page</th>${showComp ? '<th>Company</th>' : ''}<th>Read through</th><th>Postings</th><th>Checked</th><th>Status</th><th></th></tr></thead><tbody>${srcs.map((s) => {
     const c = comp(s.competitor_id), js = S.jobs.filter((j) => j.source_id === s.id && open(j));
     const pend = js.filter((j) => j.status === 'pending').length, fail = js.filter((j) => j.status === 'failed').length;
-    const st = s.run ? '<span class="st w">LinkedIn search running</span>' : s.last_error ? `<span class="st e" title="${esc(s.last_error)}">Can't read</span>` : s.status === 'paused' ? '<span class="st p">Paused</span>' : '<span class="st w">Watching</span>';
+    const st = s.last_error ? `<span class="st e" title="${esc(s.last_error)}">Can't read</span>` : s.status === 'paused' ? '<span class="st p">Paused</span>' : '<span class="st w">Watching</span>';
     const busy = S.busy[s.id];
     return `<tr><td><b>${esc(s.label || host(s.url))}</b><a class="lk sm" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a>${s.last_error ? `<span class="err sm">${esc(s.last_error)}</span>` : ''}</td>
       ${showComp ? `<td>${c ? `<a href="#c/${esc(c.id)}">${esc(c.name)}</a>` : '–'}</td>` : ''}
@@ -769,28 +766,6 @@ async function readAll(sid) {
   }
   return done;
 }
-// LinkedIn sources run on Apify for a few minutes: check back every 10 seconds until the run is collected (up to 20 minutes).
-async function waitRun(sid, r) {
-  const t0 = Date.now();
-  while (r?.running && Date.now() - t0 < 20 * 6e4) {
-    const m = Math.round((Date.now() - t0) / 6e4);
-    S.busy[sid] = { text: `LinkedIn search running${m ? ` · ${m} min` : ''}…`, pct: Math.min(90, 8 + (Date.now() - t0) / 6e4 * 15) }; render();
-    await new Promise((ok) => setTimeout(ok, 10000));
-    r = await call(`/api/sources/${encodeURIComponent(sid)}/refresh`, { method: 'POST' });
-  }
-  if (r?.running) throw new Error('The LinkedIn search is still running. It will be collected by the hourly check, or press Refresh now later.');
-  return r;
-}
-async function refreshRunning(sid, first) {
-  try {
-    const r = await waitRun(sid, first);
-    await load();
-    let read = 0;
-    read = await readAll(sid);
-    delete S.busy[sid]; await load();
-    toast(`${r.found} LinkedIn postings found · ${r.added} new${read ? ` · ${read} ${S.ready ? 'read' : 'descriptions fetched'}` : ''}`);
-  } catch (e) { delete S.busy[sid]; await load(); toast(e.message); }
-}
 async function bulkRead() {
   const ids = [...S.sel].filter((id) => S.jobs.some((j) => j.id === id));
   if (!ids.length || S.busy.bulk) return;
@@ -819,7 +794,6 @@ async function refresh(sid, retry = false) {
     let r = null;
     if (retry) await call('/api/analyse', { method: 'POST', body: { source_id: sid, retryFailed: true } }).catch(() => {});
     else r = await call(`/api/sources/${encodeURIComponent(sid)}/refresh`, { method: 'POST' });
-    if (r?.running) r = await waitRun(sid, r);
     await load();
     let read = 0;
     read = await readAll(sid);
@@ -969,7 +943,6 @@ document.addEventListener('submit', async (e) => {
       const r = await call('/api/sources', { method: 'POST', body: { competitor_id: cid, url: fd.url, label: fd.label, type: fd.type, method: fd.type === 'linkedin' ? undefined : fd.method } });
       await load();
       if (r.error) toast(`Added, but the board couldn't be read: ${r.error}`);
-      else if (r.listing?.running) { toast('LinkedIn search started on Apify. It usually takes a few minutes.'); S.tried = (S.tried || new Set()).add(r.source.id); refreshRunning(r.source.id, r.listing); }
       else {
         toast(`${r.listing.found} posting${r.listing.found === 1 ? '' : 's'} found. Reading them now.`);
         if (r.listing.pending) { await readAll(r.source.id); delete S.busy[r.source.id]; await load(); toast(S.ready ? 'All postings read.' : 'Descriptions fetched. They\'re broken down once OPENROUTER_API_KEY is set on the Worker.'); }

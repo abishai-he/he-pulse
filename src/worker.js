@@ -1,9 +1,9 @@
 // HE Pulse: hiring intelligence on AI training companies. Watches their job boards, reads every posting, and breaks the
 // AI tutor and trainer roles down by domain, skills, experience, education, location and specifics.
-// Settings (Cloudflare dashboard): APP_PASSWORD (sign-in), OPENROUTER_API_KEY (reading postings), EXA_API_KEY (Mercor via Exa), APIFY_TOKEN (LinkedIn job posts), TREG_TOKEN (signals). D1 binding DB.
+// Settings (Cloudflare dashboard): APP_PASSWORD (sign-in), OPENROUTER_API_KEY (reading postings), EXA_API_KEY (Exa search sources), TREG_TOKEN (LinkedIn job posts and signals), XAI_API_KEY (live news). D1 binding DB.
 
 import { gate } from './auth.js';
-import { parseSource, readMethods, listJobs, fetchJob, BoardError, linkedinStart, linkedinCollect, useTreg } from './boards.js';
+import { parseSource, readMethods, listJobs, fetchJob, BoardError, useTreg } from './boards.js';
 import { analyseJob, MODEL, DOMAINS, RULES_V } from './analyse.js';
 import { ensure, loadState, getSource, saveListing, sourceFailed, hash, addDefaultWatches } from './db.js';
 import { checkWatch, checkWatchNow, KINDS, SignalError } from './signals.js';
@@ -19,26 +19,10 @@ const err = (e) => json({ error: String(e?.message || e).slice(0, 300) }, e?.sta
 const id = (p) => `${p}-${crypto.randomUUID().slice(0, 8)}`;
 const clip = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 
-// Re-reads a source's listing and saves it. LinkedIn sources run on Apify for minutes: the first call starts the run and
-// returns { running: true }; later calls (the page checks back, and the hourly schedule) collect it when it has finished.
-const RUN_KEY = (id) => `run:${id}`;
+// Re-reads a source's listing and saves it.
+const RUN_KEY = (id) => `run:${id}`; // (Apify runs, before 1 Jan 2027; kept so any leftover entries are cleaned up)
 async function refreshSource(env, src) {
   try {
-    if (src.config.kind === 'linkedin' && !useTreg(src.config, env)) {
-      const db = env.DB, row = await db.prepare('SELECT v FROM meta WHERE k = ?1').bind(RUN_KEY(src.id)).first();
-      if (!row) {
-        const run = await linkedinStart(src.config, env, !src.last_checked_at);
-        await db.prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?1, ?2)').bind(RUN_KEY(src.id), JSON.stringify(run)).run();
-        return { running: true, started: true };
-      }
-      const run = JSON.parse(row.v);
-      let got;
-      try { got = await linkedinCollect(src.config, env, run); }
-      catch (e) { await db.prepare('DELETE FROM meta WHERE k = ?1').bind(RUN_KEY(src.id)).run(); throw e; }
-      if (!got.done) return { running: true, status: got.status, minutes: Math.round((Date.now() - run.startedAt) / 6e4) };
-      await db.prepare('DELETE FROM meta WHERE k = ?1').bind(RUN_KEY(src.id)).run();
-      return { ...(await saveListing(env, src, got.list)), dropped: got.dropped, cost: got.cost };
-    }
     const list = await listJobs(src.config, env);
     const saved = await saveListing(env, { ...src, config: useTreg(src.config, env) ? { ...src.config, noClose: false } : src.config }, list);
     return { ...saved, ...(list.cost != null ? { cost: list.cost } : {}), ...(list.total != null ? { total: list.total } : {}) };
@@ -75,7 +59,7 @@ async function processPending(env, sourceId = null, limit = BATCH, ids = null) {
       const src = await srcs.get(r.source_id);
       if (!src) { await db.prepare('DELETE FROM jobs WHERE id = ?1').bind(r.id).run(); return; }
       let content = r.content, h = r.content_hash;
-      // Greenhouse and LinkedIn-through-treg descriptions are fetched per posting; LinkedIn-through-Apify ones came with the listing
+      // Greenhouse, Handshake, Surge and LinkedIn (treg) descriptions are fetched per posting; LinkedIn backfills came with theirs
       const fresh = src.config.kind === 'linkedin' && r.content ? null : await fetchJob(src.config, r.ext, env);
       if (fresh !== null) {
         const nh = await hash(fresh);
@@ -144,7 +128,7 @@ async function body(request) {
 
 async function api(request, env, url) {
   const p = url.pathname, m = request.method;
-  if (p === '/api/ping') return json({ ok: true, model: MODEL, ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN, treg: !!env.TREG_TOKEN, xai: !!env.XAI_API_KEY, db: !!env.DB, domains: DOMAINS });
+  if (p === '/api/ping') return json({ ok: true, model: MODEL, ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, treg: !!env.TREG_TOKEN, xai: !!env.XAI_API_KEY, db: !!env.DB, domains: DOMAINS });
   const origin = request.headers.get('origin');
   if (origin && origin !== url.origin) return json({ error: 'Not allowed from this site.' }, 403);
   if (!env.DB) return json({ error: 'No database is connected (D1 binding DB).' }, 503);
@@ -152,7 +136,7 @@ async function api(request, env, url) {
   const db = env.DB;
   let r;
 
-  if (p === '/api/state') return m === 'GET' ? json({ ...(await loadState(env).then((st) => ({ ...st, sources: st.sources.map((x) => ({ ...x, methods: readMethods(x.url) })) }))), ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, apify: !!env.APIFY_TOKEN, treg: !!env.TREG_TOKEN, xai: !!env.XAI_API_KEY, kinds: KINDS }) : json({ error: 'Use GET.' }, 405);
+  if (p === '/api/state') return m === 'GET' ? json({ ...(await loadState(env).then((st) => ({ ...st, sources: st.sources.map((x) => ({ ...x, methods: readMethods(x.url) })) }))), ready: !!env.OPENROUTER_API_KEY, exa: !!env.EXA_API_KEY, treg: !!env.TREG_TOKEN, xai: !!env.XAI_API_KEY, kinds: KINDS }) : json({ error: 'Use GET.' }, 405);
 
   // Competitors
   if (p === '/api/competitors' && m === 'POST') {
