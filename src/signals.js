@@ -19,7 +19,18 @@ import { chatJSON } from './analyse.js';
 import { toText, clean, decode } from './boards.js';
 import { treg as tregCall } from './treg.js';
 
-export const TYPES = ['Website & launches', 'Funding', 'Papers & benchmarks', 'Events', 'Lab partnerships', 'Key people posts', 'Other'];
+export const TYPES = ['Website & launches', 'Papers & benchmarks', 'Lab partnerships', 'Partnerships & customers', 'Events', 'Expansion & restructuring', 'Leadership & hiring', 'Funding', 'Key people posts', 'Other'];
+// What counts as a signal (since 2 Jan 2027): something the company itself did or published, not media talk about it or its people.
+const ACTIONS = `Keep only an action the company itself took or published:
+- a product, programme or platform launch, or a change to what it sells ("Website & launches");
+- a benchmark, dataset, paper or research result it published or co-authored ("Papers & benchmarks");
+- a deal, collaboration or client relationship with an AI lab such as OpenAI, Anthropic, Google DeepMind, Meta, xAI ("Lab partnerships"), or with any other company, including customer wins and losses ("Partnerships & customers");
+- an event it hosted, sponsored or presented at ("Events");
+- expansion or restructuring: a new business unit, market, office or region, a pivot, layoffs ("Expansion & restructuring");
+- senior leadership or domain-expert hires, appointments and departures at the company ("Leadership & hiring");
+- funding, investments it made or received, acquisitions ("Funding");
+- a post by the company's own official account or its current leaders announcing one of these ("Key people posts").
+Do NOT keep: media coverage of what founders or executives said (interviews, remarks at events, opinions, predictions, apologies), profiles and wealth stories, speculation, rumours, gossip or controversy coverage, op-eds, rankings and lists, pieces that only mention the company, regulatory or political commentary about it, or news about former founders or employees in their new roles elsewhere.`;
 export const KINDS = {
   news: { label: 'News', what: 'Funding, launches, lab partnerships and events in the news', endpoint: 'treg.web.search.news' },
   papers: { label: 'Papers & benchmarks', what: 'arXiv papers and benchmarks that name the company', endpoint: 'crawl4ai.research.search.papers' },
@@ -178,12 +189,13 @@ export function grokRequest(w, company, now = Date.now(), model = GROK.model) {
   const x = { type: 'x_search', from_date: from, to_date: to };
   if (handles.length) x.allowed_x_handles = handles;
   const site = company.website ? String(company.website).replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '') : null;
-  const prompt = `Report what ${name}${site ? ` (${site})` : ''}, an AI training-data / AI data company, itself did or announced between ${from} and ${ymd(now)}: announcements, product or programme launches, funding, partnerships or deals (especially with AI labs), research or benchmarks it published, events or talks it gave, notable hires or departures, and posts by its official X account or its founders and leaders.
-How to search: first use X search to find ${name}'s official X account${handles.length ? ` (${handles.map((h) => '@' + h).join(', ')})` : ''} and its founders' or leaders' accounts, and read their posts from this period. Then search the web for ${site ? `${site} (its blog, newsroom, press pages) and ` : ''}news coverage of specific events.
-Allowed sources, in this order: (1) ${name}'s own website, blog, newsroom or docs; (2) posts by ${name}'s official X account or its founders and leaders; (3) established news outlets (e.g. Reuters, Bloomberg, TechCrunch, The Information, Business Insider, Forbes, Axios, the FT, the WSJ) reporting a specific, dated event at ${name}.
+  const prompt = `Report the actions ${name}${site ? ` (${site})` : ''}, an AI training-data / AI data company, itself took or published between ${from} and ${ymd(now)}.
+${ACTIONS}
+How to search: first use X search to find ${name}'s official X account${handles.length ? ` (${handles.map((h) => '@' + h).join(', ')})` : ''} and its current founders' or leaders' accounts, and read their posts from this period. Then search the web for ${site ? `${site} (its blog, newsroom, press pages) and ` : ''}news reports of specific actions.
+Allowed sources, in this order: (1) ${name}'s own website, blog, newsroom or docs; (2) posts by ${name}'s official X account or its current founders and leaders; (3) established news outlets (e.g. Reuters, Bloomberg, TechCrunch, The Information, Business Insider, Forbes, Axios, the FT, the WSJ) reporting a specific, dated action by ${name}.
 Never use as a source: guides, comparisons, "best/top" lists, directories, reviews, how-tos or explainers, aggregators, SEO, affiliate or marketing blogs, job boards, or any page that covers several companies or only mentions ${name} in passing. If a fact appears only on such a page, find ${name}'s own page or post for it and cite that, or leave it out.
-Be careful with other companies or people of the same name. Only facts stated in the source; no opinions or predictions. Each item must be one specific event, with the date it happened or was announced, from ${from} on. At most 10 items, newest first. If nothing happened, return an empty list.
-Return ONLY this JSON: {"items":[{"date":"YYYY-MM-DD","title":"short factual headline","summary":"1-2 factual sentences","type":"one of: ${TYPES.join(' | ')}","url":"the exact link of the source page or post","source_kind":"company site | company X | leader X | news outlet"}]}`;
+Be careful with other companies or people of the same name. Only facts stated in the source; no opinions or predictions. One item per action (if several outlets report the same one, cite the company's own page or the best report once), with the date the action happened or was announced, from ${from} on. At most 10 items, newest first. If nothing happened, return an empty list.
+Return ONLY this JSON: {"items":[{"date":"YYYY-MM-DD","title":"short factual headline about the action","summary":"1-2 factual sentences","type":"one of: ${TYPES.join(' | ')}","event":"short key for the action","url":"the exact link of the source page or post","source_kind":"company site | company X | leader X | news outlet"}]}`;
   return { model, input: [{ role: 'user', content: prompt }], tools: [{ type: 'web_search' }, x], max_turns: GROK.maxTurns };
 }
 export function grokCost(usage) {
@@ -292,7 +304,7 @@ async function fetchGrok(env, w, company) {
     if (!date || Date.parse(date) < since) { reasons.old++; continue; }
     const kind = sourceKind(x, url, company);
     if (!kind) { reasons.not_primary++; continue; } // a guide, comparison, list or other third-party page: not an account-level event
-    out.push({ key: url, type: TYPES.includes(x.type) ? x.type : 'Other', title: s(x.title, 200), text: s(x.summary, 600), url, date, author: kind });
+    out.push({ key: url, type: TYPES.includes(x.type) ? x.type : 'Other', title: s(x.title, 200), text: s(x.summary, 600), url, date, author: kind, event: s(x.event, 120) });
   }
   // The date is taken from the source itself where it can be read; an item the source shows as older than the window is dropped.
   const dates = await Promise.all(out.map((x) => sourceDate(x.url)));
@@ -326,15 +338,17 @@ async function fetchWebsite(w) {
   };
 }
 
-// ---- sorting with the model: about this company? which type? (and a plain title for website changes)
+// ---- sorting with the model: an action by this company? which type? which event (to keep one item per event)?
 const SORT = `You sort items for a tool that tracks what AI training and AI data companies do.
+${ACTIONS}
 For each item decide:
-- "about": true only if the item is really about the named company (watch for other companies or people with similar names).
-- "type": one of ${TYPES.join('; ')}. "Lab partnerships" means a deal or client relationship with an AI lab (OpenAI, Anthropic, Google DeepMind, Meta, xAI…). "Website & launches" covers new products, catalogues and changes to how they describe what they sell. "Events" covers talks, conferences and presentations. Job postings and hiring are "Other".
-- "title": a short headline using only facts in the item (no opinions), or null if the item already has a clear title.
-Return ONLY {"items":[{"i":0,"about":true,"type":"…","title":null}, …]} with one entry per item, same order.`;
+- "keep": true only if the item is really about the named company (watch for other companies or people with similar names) AND reports an action as above.
+- "type": one of ${TYPES.join('; ')} (as above; "Other" only for a kept action that fits none).
+- "event": a short key for the underlying event, the same for every article about it (e.g. "scale layoffs frontier data team dec 2026"), so repeats can be dropped.
+- "title": a short factual headline about the action (no opinions), or null if the item already has a clear one.
+Return ONLY {"items":[{"i":0,"keep":true,"type":"…","event":"…","title":null}, …]} with one entry per item, same order.`;
 async function sortItems(env, company, items) {
-  if (!items.length || !env.OPENROUTER_API_KEY) return items.map((x) => ({ ...x, about: true, type: x.type || 'Other' }));
+  if (!items.length || !env.OPENROUTER_API_KEY) return items.map((x) => ({ ...x, about: true, type: x.type || 'Other', event: null }));
   const out = [];
   for (let i = 0; i < items.length; i += 15) {
     const batch = items.slice(i, i + 15);
@@ -345,7 +359,8 @@ async function sortItems(env, company, items) {
     batch.forEach((x, n) => {
       const a = arr.find((y) => Number(y?.i) === n) || arr[n] || {};
       const type = x.type || (TYPES.includes(a.type) ? a.type : 'Other');
-      out.push({ ...x, about: a.about !== false, type, title: x.title || s(a.title, 200) });
+      const keep = x.needsTitle ? true : a.keep !== undefined ? a.keep !== false : a.about !== false; // website changes are always kept
+      out.push({ ...x, about: keep, type, event: s(a.event, 120), title: x.title || s(a.title, 200) });
     });
   }
   return out;
@@ -367,13 +382,18 @@ export async function checkWatchNow(env, w, company) {
     else items = items.map((x) => ({ ...x, about: true }));
     let added = 0, skipped = 0;
     const stmts = [];
+    // one item per event: repeats in this check, or of an event already stored for this company in the last 30 days, are skipped
+    const norm = (e) => String(e || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const seen = new Set((await db.prepare('SELECT event FROM signals WHERE competitor_id = ?1 AND event IS NOT NULL AND found_at > ?2').bind(w.competitor_id, now - 30 * 86400000).all()).results.map((r) => norm(r.event)));
     for (const x of items) {
       if (!x.about) { skipped++; continue; }
+      const ev = norm(x.event);
+      if (ev) { if (seen.has(ev) && !(await db.prepare('SELECT 1 FROM signals WHERE id = ?1').bind(`${w.competitor_id}:${await hash(x.key || x.url || `${x.title}|${x.text}`)}`).first())) { skipped++; continue; } seen.add(ev); }
       const key = x.key || x.url || (await hash(`${x.title}|${x.text}`));
       const id = `${w.competitor_id}:${await hash(key)}`;
-      stmts.push(db.prepare(`INSERT OR IGNORE INTO signals (id, competitor_id, watch_id, kind, type, title, text, url, author, published_at, found_at, check_id, last_seen_at, date_source)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?11, ?13)`)
-        .bind(id, w.competitor_id, w.id, w.kind, x.type || 'Other', x.title, x.text, x.url, x.author, x.date, now, checkId, x.dateSource || null));
+      stmts.push(db.prepare(`INSERT OR IGNORE INTO signals (id, competitor_id, watch_id, kind, type, title, text, url, author, published_at, found_at, check_id, last_seen_at, date_source, event)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?11, ?13, ?14)`)
+        .bind(id, w.competitor_id, w.id, w.kind, x.type || 'Other', x.title, x.text, x.url, x.author, x.date, now, checkId, x.dateSource || null, x.event || null));
       // found again: when it was last seen, and its date if this time it came from the source itself
       stmts.push(db.prepare(`UPDATE signals SET last_seen_at = ?2, published_at = CASE WHEN ?3 IN ('page', 'x') THEN ?4 ELSE published_at END,
         date_source = CASE WHEN ?3 IN ('page', 'x') THEN ?3 ELSE date_source END WHERE id = ?1`).bind(id, now, x.dateSource || null, x.date));

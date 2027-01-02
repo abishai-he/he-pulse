@@ -364,7 +364,22 @@ function render() {
   else { route = 'competitors'; html = pageCompetitors(); crumb = 'AI training companies'; }
   const af = document.activeElement?.dataset || {}; // keep focus on a ticked checkbox across the re-render
   const refocus = af.sel ? `[data-sel="${CSS.escape(af.sel)}"]` : af.selall ? `[data-selall="${CSS.escape(af.selall)}"]` : null;
+  // Keep what's typed or chosen in the page's forms (add a source, add a watch) across re-renders, such as a refresh's progress.
+  const typed = {}, focusField = document.activeElement?.form?.id && document.activeElement.name ? [document.activeElement.form.id, document.activeElement.name, document.activeElement.selectionStart] : null;
+  for (const f of $('#main').querySelectorAll('form[id]')) typed[f.id] = [...f.elements].filter((e) => e.name && e.type !== 'hidden').map((e) => [e.name, e.type === 'radio' || e.type === 'checkbox' ? (e.checked ? e.value : null) : e.value, e.type]);
   $('#main').innerHTML = html;
+  for (const [fid, vals] of Object.entries(typed)) {
+    const f = document.getElementById(fid);
+    if (!f) continue;
+    for (const [name, v, type] of vals) {
+      if (type === 'radio') { if (v != null) { const r = [...f.elements].find((e) => e.name === name && e.value === v); if (r) r.checked = true; } }
+      else if (type === 'checkbox') { const c = f.elements[name]; if (c && c.type === 'checkbox') c.checked = v != null; }
+      else { const e = f.elements[name]; if (e && v && (e.tagName !== 'SELECT' || [...e.options].some((o) => o.value === v))) e.value = v; }
+    }
+    if (fid === 'f-watch' && f.elements.kind) { const h = KIND_HELP[f.elements.kind.value] || ['What to watch', '']; const w = f.querySelector('#w-what'); if (w) w.textContent = h[0]; f.elements.target.placeholder = h[1]; f.elements.label.closest('label').hidden = !['li_person', 'x_person', 'website'].includes(f.elements.kind.value); }
+    if (fid === 'f-src') { syncSrcForm(f); const nc = f.querySelector('#new-comp'); if (nc) { nc.hidden = f.elements.competitor_id?.value !== '__new'; nc.querySelector('input').required = !nc.hidden; } }
+  }
+  if (focusField) { const e = document.getElementById(focusField[0])?.elements[focusField[1]]; if (e && e.focus) { e.focus(); try { if (focusField[2] != null) e.setSelectionRange(focusField[2], focusField[2]); } catch {} } }
   $('#main').querySelectorAll('[data-mixed]').forEach((x) => (x.indeterminate = true));
   if (refocus) $('#main').querySelector(refocus)?.focus();
   $('#crumb').innerHTML = crumb;
@@ -609,8 +624,8 @@ function detail(j) {
   return `<div class="det open"><dl>${rows.join('')}</dl><div class="row">${j.url ? `<a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">Open the posting ↗</a>` : ''}<button class="btn sm" data-full="${esc(j.id)}">Show the full description</button></div><pre hidden id="full-${esc(j.id)}"></pre></div>`;
 }
 // ---------- Signals (separate from jobs)
-const TYPE_CLS = { Funding: 't-fund', 'Website & launches': 't-web', 'Papers & benchmarks': 't-pap', Events: 't-evt', 'Lab partnerships': 't-lab', 'Key people posts': 't-ppl' };
-const SIG_TYPES = ['Website & launches', 'Funding', 'Papers & benchmarks', 'Events', 'Lab partnerships', 'Key people posts', 'Other'];
+const TYPE_CLS = { Funding: 't-fund', 'Website & launches': 't-web', 'Papers & benchmarks': 't-pap', Events: 't-evt', 'Lab partnerships': 't-lab', 'Partnerships & customers': 't-lab', 'Expansion & restructuring': 't-web', 'Leadership & hiring': 't-ppl', 'Key people posts': 't-ppl' };
+const SIG_TYPES = ['Website & launches', 'Papers & benchmarks', 'Lab partnerships', 'Partnerships & customers', 'Events', 'Expansion & restructuring', 'Leadership & hiring', 'Funding', 'Key people posts', 'Other'];
 const KIND_HELP = {
   news: ['Search words', 'The company name, e.g. Mercor'], papers: ['Search words', 'The company or benchmark name, e.g. APEX Mercor'],
   funding: ['Company domain', 'mercor.com'], li_company: ['LinkedIn company page', 'https://www.linkedin.com/company/mercor-ai'],
@@ -959,6 +974,7 @@ document.addEventListener('submit', async (e) => {
       if (cid === '__new') cid = (await call('/api/competitors', { method: 'POST', body: { name: fd.new_name } })).competitor.id;
       btn.textContent = 'Checking the board…';
       const r = await call('/api/sources', { method: 'POST', body: { competitor_id: cid, url: fd.url, label: fd.label, type: fd.type, method: fd.type === 'linkedin' ? undefined : fd.method } });
+      form.reset();
       await load();
       if (r.error) toast(`Added, but the board couldn't be read: ${r.error}`);
       else {

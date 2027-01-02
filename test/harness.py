@@ -39,7 +39,10 @@ def fake_sort(user):
         if not m: continue
         low = blk.lower()
         t = 'Funding' if 'raise' in low or 'series' in low else 'Lab partnerships' if 'openai' in low or 'anthropic' in low else 'Events' if 'conference' in low or 'keynote' in low else 'Website & launches' if 'launch' in low or 'new' in low else 'Other'
-        out.append({'i': int(m.group(1)), 'about': 'mercor s.a.' not in low and 'fire protection' not in low, 'type': t, 'title': 'Pricing page adds an Enterprise plan' if 'enterprise plan' in low else None})
+        gossip = 'said at' in low or 'billionaire' in low or 'interview' in low
+        if 'layoff' in low or 'cuts jobs' in low: t = 'Expansion & restructuring'
+        out.append({'i': int(m.group(1)), 'keep': 'mercor s.a.' not in low and 'fire protection' not in low and not gossip, 'type': t, 'event': 'mercor layoffs dec 2026' if ('layoff' in low or 'cuts jobs' in low) else None,
+                    'title': 'Pricing page adds an Enterprise plan' if 'enterprise plan' in low else None})
     return {'choices': [{'message': {'content': json.dumps({'items': out})}}], 'model': 'openai/gpt-oss-120b'}
 
 def fake_model(body):
@@ -146,7 +149,10 @@ def route_out(route):
           'treg.web.search.news': {'results': [
               {'title': 'Mercor raises $350M Series C at a $10B valuation', 'url': 'https://news.example/mercor-raise', 'description': 'The AI hiring startup raised a Series C.', 'page_age': '2026-12-15T09:00:00Z'},
               {'title': 'Mercor signs data deal with OpenAI', 'url': 'https://news.example/mercor-openai', 'description': 'Mercor will supply expert data to OpenAI.', 'page_age': '2026-12-10T09:00:00Z'},
-              {'title': 'MERCOR S.A. wins fire protection contract', 'url': 'https://news.example/mercor-sa', 'description': 'Polish fire protection firm MERCOR S.A. ...', 'page_age': '2026-12-12T09:00:00Z'}]},
+              {'title': 'MERCOR S.A. wins fire protection contract', 'url': 'https://news.example/mercor-sa', 'description': 'Polish fire protection firm MERCOR S.A. ...', 'page_age': '2026-12-12T09:00:00Z'},
+              {'title': "What Mercor's CEO said at event about AI jobs", 'url': 'https://news.example/mercor-ceo-said', 'description': 'Remarks at a conference panel.', 'page_age': '2026-12-14T09:00:00Z'},
+              {'title': 'Mercor layoffs hit operations team', 'url': 'https://news.example/mercor-layoffs-a', 'description': 'Mercor cuts jobs in a restructuring.', 'page_age': '2026-12-16T09:00:00Z'},
+              {'title': 'Mercor cuts jobs in operations (layoffs)', 'url': 'https://news2.example/mercor-layoffs-b', 'description': 'The same layoffs, another outlet.', 'page_age': '2026-12-16T10:00:00Z'}]},
           'crawl4ai.research.search.papers': {'data': {'recipe': 'arxiv-search'}, 'rows': [{'title': 'APEX: The AI Productivity Index', 'abstract': 'We introduce APEX, a benchmark from Mercor measuring AI on economically valuable work.', 'authors': 'A. Author, B. Author', 'url': 'https://arxiv.org/abs/2509.00001', 'published': '2026-09-01'}]},
           'aviato.companies.funding_rounds': {'fundingRounds': [{'id': 1, 'announcedOn': '2026-02-17T00:00:00.000Z', 'moneyRaised': 350000000, 'stage': 'Series C', 'valuation': {'exact': 10000000000}, 'leadCompanyInvestorList': [{'name': 'Example Capital'}]}]},
           'treg.linkedin.user.posts': {'data': {'posts': [{'text': 'We just opened 500 new expert roles in finance and law.', 'postUrl': 'https://www.linkedin.com/feed/update/1', 'postedAt': '2026-12-19T10:00:00Z'}, {'text': 'Speaking at NeurIPS next week.', 'postUrl': 'https://www.linkedin.com/feed/update/2', 'postedAt': '2026-12-01T10:00:00Z'}]}},
@@ -540,11 +546,17 @@ def main():
         sg = sql("SELECT kind, type, title, url, author, published_at FROM signals WHERE competitor_id = ? ORDER BY kind, published_at", [mer], 'all')['results']
         by = {}
         for x in sg: by.setdefault(x['kind'], []).append(x)
-        check('Check all reads every watch through treg: news (2 kept), papers (1), funding (1), LinkedIn person (2), X (2), company page (1)',
-              {k: len(v) for k, v in by.items()} == {'news': 2, 'papers': 1, 'funding': 1, 'li_person': 2, 'x_person': 2, 'li_company': 1} and by['papers'][0]['type'] == 'Papers & benchmarks', json.dumps({k: len(v) for k, v in by.items()}))
+        check('Check all reads every watch through treg: news (3 kept: funding, lab deal, one of two layoff reports), papers (1), funding (1), LinkedIn person (2), X (2), company page (1)',
+              {k: len(v) for k, v in by.items()} == {'news': 3, 'papers': 1, 'funding': 1, 'li_person': 2, 'x_person': 2, 'li_company': 1} and by['papers'][0]['type'] == 'Papers & benchmarks', json.dumps({k: len(v) for k, v in by.items()}))
         check('News about another company with the same name (MERCOR S.A.) is dropped', not any('S.A.' in (x['title'] or '') for x in sg))
+        check('News that is media talk (what the CEO said at an event) is dropped, and the same layoffs reported twice are kept once',
+              not any('said at' in (x['title'] or '') for x in sg) and sum('layoff' in (x['title'] or '').lower() or 'cuts jobs' in (x['title'] or '').lower() for x in sg) == 1
+              and any(x['type'] == 'Expansion & restructuring' for x in sg), json.dumps([(x['title'], x['type']) for x in sg if x['kind'] == 'news']))
+        sp = pg.evaluate("async () => { const m = await import('/src/signals.js'); return m.grokRequest({ target: 'Mercor' }, { name: 'Mercor', website: 'mercor.com' }).input[0].content; }")
+        check('Grok is asked for the company\'s own actions (launches, benchmarks, deals, events, expansion, hires, funding), not media talk, one item per action',
+              'actions Mercor' in sp and 'Do NOT keep: media coverage of what founders or executives said' in sp and 'Expansion & restructuring' in sp and '"event"' in sp, sp[:200])
         check('Types come from the model for news and company posts; funding and people posts are typed directly',
-              {x['type'] for x in by['news']} == {'Funding', 'Lab partnerships'} and by['funding'][0]['type'] == 'Funding' and by['funding'][0]['title'] == 'Series C · $350M raised · valuation $10B' and all(x['type'] == 'Key people posts' for x in by['li_person'] + by['x_person']), json.dumps([(x['kind'], x['type'], x['title']) for x in sg]))
+              {x['type'] for x in by['news']} == {'Funding', 'Lab partnerships', 'Expansion & restructuring'} and by['funding'][0]['type'] == 'Funding' and by['funding'][0]['title'] == 'Series C · $350M raised · valuation $10B' and all(x['type'] == 'Key people posts' for x in by['li_person'] + by['x_person']), json.dumps([(x['kind'], x['type'], x['title']) for x in sg]))
         check('Dates are read from each provider\'s own field (ISO, Twitter style and Unix time)', all(x['published_at'] for x in sg), json.dumps([x['published_at'] for x in sg]))
         check('X posts link to their own status pages', sorted(x['url'] for x in by['x_person']) == ['https://x.com/somefounder/status/1', 'https://x.com/somefounder/status/2'], json.dumps([x['url'] for x in by['x_person']]))
         tk = [t for t in CALLS.get('treg', []) if t[1] == 'test-treg']
@@ -767,7 +779,7 @@ def main():
         check('Source rules: comparison guides, lists, profiles without a post and unnamed blogs are refused; the company\'s own site (any subdomain) and news outlets are kept',
               sk == [None, 'Company site', 'News', None, None, None], json.dumps(sk))
         check('The prompt asks only for what the company itself did, first-hand sources first, and rules out guides and comparisons',
-              'itself did or announced' in req['input'][0]['content'] and 'Never use as a source: guides, comparisons' in req['input'][0]['content'] and 'source_kind' in req['input'][0]['content'])
+              'itself took or published' in req['input'][0]['content'] and 'Never use as a source: guides, comparisons' in req['input'][0]['content'] and 'source_kind' in req['input'][0]['content'])
         gd = sql("SELECT title, published_at, date_source FROM signals WHERE watch_id = ? ORDER BY title", [gw[1]['watch']['id']], 'all')['results']
         check('Item dates come from the source: the article\'s date on its page (not the page\'s own timestamp), the X post\'s id; a story Grok dated today but its page dates July is dropped',
               [g['date_source'] for g in gd] == ['x', 'page'] and all(g['published_at'][:10] == time.strftime('%Y-%m-%d', time.gmtime()) or g['published_at'][:10] == time.strftime('%Y-%m-%d') for g in gd)
@@ -837,6 +849,12 @@ def main():
         check('Dark mode toggle switches the theme, relabels the button and remembers the choice',
               th['t'] == 'dark' and th['s'] == 'dark' and th['l'] == 'Switch to light mode' and th['bg'] != 'rgb(255, 255, 255)' and back == ['light', 'light'], f"{th} {back}")
         check('Nothing ever calls Apify', not CALLS.get('apify_called'))
+        # typing in the add-source form survives a re-render (such as a refresh's progress)
+        pg.goto(ORIGIN + '/#sources'); pg.wait_for_function('window.__booted === true'); pg.wait_for_selector('#f-src')
+        pg.click('#f-src >> text=Exa search'); pg.select_option('#f-src select[name=competitor_id]', '__new'); pg.fill('#f-src input[name=new_name]', 'Half-typed Co'); pg.fill('#f-src input[name=url]', 'https://example.com/jobs')
+        pg.evaluate('render()'); pg.wait_for_timeout(100)
+        kept = pg.evaluate("(() => { const f = document.getElementById('f-src'); return [f.elements.url.value, f.elements.new_name.value, f.elements.competitor_id.value, f.elements.method.value, document.getElementById('new-comp').hidden]; })()")
+        check('What is typed in the add-source form survives a re-render (link, new company name, choices)', kept == ['https://example.com/jobs', 'Half-typed Co', '__new', 'exa', False], json.dumps(kept))
         check('No errors in the page', not errors, '; '.join(errors[:3]))
         b.close()
     failed = [n for n, ok in results if not ok]
